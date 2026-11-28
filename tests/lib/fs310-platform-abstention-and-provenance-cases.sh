@@ -131,9 +131,43 @@ echo ""
 new_violations_150=0
 scanned_tokens_150=0
 
+# READ THE CPM ONCE, NOT ONCE PER TOKEN.
+#
+# This loop used to call `grep -qF` for every token, and so did the KNOWN_GAPS
+# loop below -- 44 full scans of the same file. The file is a 322 MB single-line
+# JSON (measured: the HAT's compiled CPM), and ONE scan of it costs `grep`
+# 64 SECONDS, because a single enormous line defeats every early-exit:
+#
+#   $ time grep -qF 'NetworkManager' hat-nixos-cpm.json
+#   real 1m3,870s
+#
+# So the scan alone was ~47 minutes, which is how this case came to fail as
+# "exited 1 without a PASS/FAIL line" after the 1800 s timeout, and how it
+# starved the other cases in a parallel sweep.
+#
+# One pass builds the answer for every probe, and every probe is then a shell
+# string test. Same assertions, no repeated I/O.
+sms150_probe_tokens=("${PLATFORM_TOKENS[@]}")
+while IFS= read -r _gap; do sms150_probe_tokens+=("${_gap}"); done < <(printf '%s\n' "${!SMS150_KNOWN_GAPS[@]}")
+
+# A newline-delimited list of the probes the file actually contains. `grep -F -f`
+# reads the patterns from a file in ONE pass over the input.
+sms150_present_probes="${tmp_dir}/sms150-present-probes.txt"
+: >"${sms150_present_probes}"
+if ((${#sms150_probe_tokens[@]})); then
+  printf '%s\n' "${sms150_probe_tokens[@]}" >"${tmp_dir}/sms150-probe-tokens.txt"
+  # `|| true`: grep exits 1 when nothing matches, which is the normal case.
+  grep -oF -f "${tmp_dir}/sms150-probe-tokens.txt" "${cpm_output}" 2>/dev/null \
+    | LC_ALL=C sort -u >"${sms150_present_probes}" || true
+fi
+
+sms150_has_probe() {
+  grep -qxF -- "$1" "${sms150_present_probes}" 2>/dev/null
+}
+
 for token in "${PLATFORM_TOKENS[@]}"; do
   scanned_tokens_150=$((scanned_tokens_150 + 1))
-  if grep -qF "${token}" "${cpm_output}" 2>/dev/null; then
+  if sms150_has_probe "${token}"; then
     echo "  NEW VIOLATION: CPM output contains platform token: \"${token}\""
     echo "    SMS-150 prohibits platform-specific grammar in CPM output."
     new_violations_150=$((new_violations_150 + 1))
@@ -272,7 +306,7 @@ scanned_tokens_150=$((scanned_tokens_150 + ${#INTERFACE_NAME_PATTERNS_150[@]}))
 echo ""
 echo "SMS-150 KNOWN_GAPS (typed realization metadata, not platform grammar):"
 for gap_pattern in "${!SMS150_KNOWN_GAPS[@]}"; do
-  if grep -qF "${gap_pattern}" "${cpm_output}" 2>/dev/null; then
+  if sms150_has_probe "${gap_pattern}"; then
     echo "  PRESENT: ${gap_pattern} — ${SMS150_KNOWN_GAPS[${gap_pattern}]}"
   else
     echo "  ABSENT:  ${gap_pattern} — ${SMS150_KNOWN_GAPS[${gap_pattern}]}"
@@ -361,9 +395,23 @@ new_violations_160=0
 known_gaps_160=0
 scanned_ips_160=0
 
+# ONE PASS, NOT ONE PER IP. Same defect as the SMS-150 token loop: `grep -qF`
+# over a 322 MB single-line JSON costs 64 s, and this loop did it per address.
+sms160_present_ips="${tmp_dir}/sms160-present-ips.txt"
+: >"${sms160_present_ips}"
+if ((${#PUBLIC_DNS_IPS[@]})); then
+  printf '"%s"\n' "${PUBLIC_DNS_IPS[@]}" >"${tmp_dir}/sms160-probe-ips.txt"
+  grep -oF -f "${tmp_dir}/sms160-probe-ips.txt" "${cpm_output}" 2>/dev/null \
+    | LC_ALL=C sort -u >"${sms160_present_ips}" || true
+fi
+
+sms160_has_ip() {
+  grep -qxF -- "\"$1\"" "${sms160_present_ips}" 2>/dev/null
+}
+
 for ip in "${PUBLIC_DNS_IPS[@]}"; do
   scanned_ips_160=$((scanned_ips_160 + 1))
-  if grep -qF "\"${ip}\"" "${cpm_output}" 2>/dev/null; then
+  if sms160_has_ip "${ip}"; then
     if [[ -n "${SMS160_KNOWN_GAPS[${ip}]:-}" ]]; then
       echo "  KNOWN_GAP: ${ip} — ${SMS160_KNOWN_GAPS[${ip}]}"
       known_gaps_160=$((known_gaps_160 + 1))

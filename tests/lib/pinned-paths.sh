@@ -6,6 +6,26 @@ set -euo pipefail
 
 _pinned_cache_dir="${TMPDIR:-/var/tmp}/cpm-pinned-paths-$$"
 mkdir -p "${_pinned_cache_dir}"
+# THE CACHE DIRECTORY USED TO OUTLIVE THE CASE. Every sourcing shell created a
+# new `cpm-pinned-paths-$$` and nobody removed it: 66 of them had accumulated in
+# /var/tmp here. Reaped on exit, including the paths where this file is sourced
+# by a case that runs to completion.
+trap 'rm -rf "${_pinned_cache_dir}"' EXIT
+
+# A PATH THAT DID NOT RESOLVE MUST NOT BECOME AN EMPTY STRING.
+#
+# These helpers are consumed as `dir="$(pinned_hat_dir)"`. A `exit 1` inside
+# `$( )` only ends the SUBSHELL, so a failure to resolve -- a transient `nix eval`
+# failure under load was enough -- left `dir` EMPTY and the caller went on to
+# probe `/GAMP/HAT/emulated-isp-residential-testnet`:
+#
+#   realpath: /GAMP/HAT/emulated-isp-residential-testnet/intent.nix: No such
+#     file or directory
+#   FAIL FS-270-HDS-010-SDS-010-SMS-040: exited 1 without a PASS/FAIL line
+#
+# which reads like a missing fixture rather than a resolution failure. Print the
+# reason and exit non-zero from the CALLER's shell too, so the case stops at the
+# line that actually failed.
 
 _pinned_network_labs=""
 
@@ -38,12 +58,32 @@ _resolve_network_labs() {
     fi
   fi
   echo "ERROR: cannot resolve network-labs flake input. Set NETWORK_LABS_PATH." >&2
-  exit 1
+  return 1
 }
 
 pinned_network_labs() { _resolve_network_labs; }
-pinned_hat_dir()  { echo "$(_resolve_network_labs)/GAMP/HAT/emulated-isp-residential-testnet"; }
-pinned_sat_dir()  { echo "$(_resolve_network_labs)/GAMP/SAT"; }
+
+# The two directory helpers refuse to build a path out of an empty root.
+_pinned_require_root() {
+  local root
+  root="$(_resolve_network_labs)" || return 1
+  if [[ -z "${root}" ]]; then
+    echo "ERROR: network-labs resolved to an empty path" >&2
+    return 1
+  fi
+  printf '%s\n' "${root}"
+}
+
+pinned_hat_dir() {
+  local root
+  root="$(_pinned_require_root)" || return 1
+  printf '%s/GAMP/HAT/emulated-isp-residential-testnet\n' "${root}"
+}
+pinned_sat_dir() {
+  local root
+  root="$(_pinned_require_root)" || return 1
+  printf '%s/GAMP/SAT\n' "${root}"
+}
 
 # A pinned network-labs example directory.
 #
