@@ -154,6 +154,22 @@ let
   # both be installed -- and is left to the model's own validation rather than
   # being merged here, because realizing a winner would be this projection
   # choosing meaning the producer did not.
+  # ONE AUTHORITY, ONE CARRIER.
+  #
+  # The key above includes `interface`, so the same (family, table, destination, gateway,
+  # metric) on two interfaces of one target is published twice -- two entries, two
+  # primitives, one authority. A renderer cannot resolve that without choosing a carrier,
+  # which is the producer's job, so it is resolved here: the carrier is the interface the
+  # model names first in canonical order.
+  #
+  # Deliberately still keyed on `gateway`: two entries with DIFFERENT gateways are two
+  # routes, not one, and collapsing those would delete reachability rather than a duplicate.
+  # `keyOf` keeps `interface` because an entry must still carry the interface it lands on;
+  # this second key decides which carrier survives.
+  carrierKeyOf = entry: builtins.toJSON [
+    entry.target entry.family entry.dst entry.gateway entry.tableId entry.metric
+  ];
+
   keyOf = entry: builtins.toJSON [
     entry.target entry.interface entry.family entry.dst entry.gateway
     entry.tableId entry.metric
@@ -197,7 +213,18 @@ let
       kind = oneOf "kind";
       sourceKind = oneOf "sourceKind";
     };
-  deduped = map merged (builtins.attrNames grouped);
+  dedupedPerInterface = map merged (builtins.attrNames grouped);
+
+  # One authority, one carrier. Collapse the per-interface survivors by the carrier key,
+  # keeping the entry whose interface sorts first so the published record is a function of
+  # the content and not of evaluation order.
+  byCarrier = builtins.groupBy carrierKeyOf dedupedPerInterface;
+  deduped = map (
+    key:
+    builtins.head (
+      builtins.sort (a: b: a.interface < b.interface) byCarrier.${key}
+    )
+  ) (builtins.attrNames byCarrier);
   sorted = builtins.sort
     (a: b: (keyOf a) < (keyOf b))
     deduped;
