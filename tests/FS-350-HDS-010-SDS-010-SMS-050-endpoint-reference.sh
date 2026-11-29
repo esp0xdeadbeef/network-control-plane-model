@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: FS-350-HDS-010-SDS-010-SMS-050
 # GAMP-SCOPE: layer test; a runtime endpoint reference is not a resolved address
 #
 # A VPS WITH A DOMAIN NAME IS NOT A /32.

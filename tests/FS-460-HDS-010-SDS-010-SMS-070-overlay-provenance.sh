@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: FS-460-HDS-010-SDS-010-SMS-070
 # GAMP-SCOPE: contract test; overlay provider material has one source of truth
 #
 # SPECIFICATION REQUIRED: a GAMP row must state the provenance rule for overlay
