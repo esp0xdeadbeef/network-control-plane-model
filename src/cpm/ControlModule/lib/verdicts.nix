@@ -30,6 +30,40 @@ let
 
   permits = action: verdict action == "accept";
   denies = action: verdict action == "drop";
+
+  # --- projection ---------------------------------------------------------
+  #
+  # THIS MODULE IS NOT THE AUTHORITY.
+  #
+  # The reachability graph and the path-backed verdict live in
+  # network-forwarding-model (implementation/lib/model/relation-verdicts.nix,
+  # exported as `relationVerdicts`). CPM computes no reachability, so it may not
+  # decide whether a relation is permitted -- it may only project the verdict the
+  # forwarding model published.
+  #
+  # `permits`/`denies` above survive as the canonicaliser the compiler uses to
+  # check the shape of an explicit verdict. They must not be used to grant: use
+  # `projectedPermits`, which requires published evidence and denies without it.
+  projectedPermits =
+    publishedVerdicts: relation:
+    let
+      id =
+        if builtins.isAttrs relation then
+          (if builtins.isString (relation.id or null) then relation.id else relation.relationId or null)
+        else
+          null;
+      entry =
+        if builtins.isAttrs publishedVerdicts && builtins.isString id then
+          publishedVerdicts.byRelationId.${id} or null
+        else
+          null;
+    in
+    builtins.isAttrs entry && (entry.permits or false) == true;
+
+  projectedVerdict =
+    publishedVerdicts: relation:
+    if projectedPermits publishedVerdicts relation then "accept" else "drop";
+
 in
 {
   inherit
@@ -37,6 +71,8 @@ in
     verdict
     permits
     denies
+    projectedPermits
+    projectedVerdict
     ;
 
   # Relation-shaped helpers, so a call site reads as the question it asks.
@@ -51,4 +87,5 @@ in
     denies (
       if builtins.isAttrs relation then relation.action or null else null
     );
+
 }

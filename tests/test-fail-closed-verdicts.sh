@@ -79,4 +79,29 @@ for required in \
     || fail "required connectivity contract ${required} is missing; fail-closed policy must not be achieved by deleting DNS/IPv6 coverage"
 done
 
-echo "PASS cpm-fail-closed-verdicts: allow/accept permit, absent and unknown deny, required DNS/IPv6 coverage intact"
+# --- 4. the CPM module is a projection, not the authority ----------------
+# The path-backed verdict belongs to network-forwarding-model. CPM may only
+# project it, and must deny without published evidence even when the relation
+# says "allow": a permission needs both the modeled allow and a validated path.
+nix eval --impure --json --expr "
+  let v = import ${repo_root}/src/cpm/ControlModule/lib/verdicts.nix;
+      published = { byRelationId = { r-permits = { permits = true; }; r-denies = { permits = false; }; }; };
+  in {
+    evidencePermits = v.projectedPermits published { id = \"r-permits\"; action = \"allow\"; };
+    evidenceDenies = v.projectedPermits published { id = \"r-denies\"; action = \"allow\"; };
+    noEvidence = v.projectedPermits published { id = \"r-missing\"; action = \"allow\"; };
+    noMap = v.projectedPermits { } { id = \"r-permits\"; action = \"allow\"; };
+  }
+" > /tmp/cpm-projection.json || fail "could not evaluate the projection API"
+
+python3 - /tmp/cpm-projection.json <<'PYPROJ' || fail "the CPM module can still grant without NFM evidence"
+import json, sys
+d = json.load(open(sys.argv[1]))
+expected = {"evidencePermits": True, "evidenceDenies": False, "noEvidence": False, "noMap": False}
+bad = {k: (v, expected[k]) for k, v in d.items() if v != expected[k]}
+if bad:
+    for k, (got, want) in bad.items(): print(f"  {k}: {got}, expected {want}", file=sys.stderr)
+    raise SystemExit(1)
+PYPROJ
+
+echo "PASS cpm-fail-closed-verdicts: allow/accept permit, absent and unknown deny, required DNS/IPv6 coverage intact, grants must project NFM evidence"
