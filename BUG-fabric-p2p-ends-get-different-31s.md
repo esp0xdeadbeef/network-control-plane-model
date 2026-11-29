@@ -57,3 +57,38 @@ showing the fixed revision:
     nixos-container run access-clients -- ip route get 10.1.1.8   # via <core's side of ITS /31>
     nixos-container run access-clients -- ping -c1 10.1.1.8       # 0% loss
     hat-isp.py client cobalt                                       # dns RESOLVED, https 301
+
+## Root-cause candidate (measured against the allocator source)
+
+`network-forwarding-model/implementation/lib/p2p/alloc.nix` allocates ONE /31 per link and pairs
+the ends inside it, correctly:
+
+    offA = 2 * idx;
+    offB = offA + 1;
+    r = { start = base4 + offA; end = base4 + offB; };
+    addr4A = "${intToV4 hostA}/31";      # hostA = r.start
+    addr4B = "${intToV4 hostB}/31";      # hostB = r.start + 1
+
+so a single link record never yields two different /31s. The same file folds over
+`linkSpecs.validate site.links` (`ps = links`), one `step` per link spec.
+
+Therefore the divergence on the site means the model carries the SAME physical link as more than
+one record (or binds the two endpoints to different records): the fold allocates a fresh /31 for
+every record it sees, which is exactly the observed `10.1.0.0/31` + `10.1.0.16/31` for one link,
+with `10.1.0.1` (the access side's derived peer) owned by nobody.
+
+Note also that `network-forwarding-model/implementation/lib/model/addressing.nix:159 mkP2P4`
+computes `hostCidr (idx + 1) "${v4Base}.${allocationGroup}.0/31"` -- `hostCidr 2` of a /31 lands
+outside the /31 -- and it has no callers in this repository. Dead code, but it encodes the same
+confusion about /31 arithmetic and should be deleted or fixed when this bug is closed.
+
+## Next check (cheap, decides it)
+
+Render the cobalt site's model and count the link records between core and access-clients:
+
+    nix eval --impure --raw --expr '...semantic.transit.links...'   # or the rendered bundle
+    # expect ONE record per physical link; two is the producer defect
+
+If it is two, the fix belongs in the link normalization (network-compiler
+`lib/normalize/from-user-input.nix`, which builds `transit.links` from the intent), not in the
+allocator and not in the renderer.
