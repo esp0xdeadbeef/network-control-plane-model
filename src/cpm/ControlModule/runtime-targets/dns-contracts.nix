@@ -996,8 +996,12 @@ let
     let
       services = attrsOrEmpty (target.services or null);
       targetDns = attrsOrEmpty (services.dns or null);
+      # Scoped to the CORE target on purpose: an access resolver's forwarder lives on the fabric it
+      # is pinned to, and FS-320-HDS-030-SDS-010-SMS-050 asserts that pin. Only the core's plain
+      # upstream can be reached over a different exit than its identity address.
       plain =
-        listOrEmpty (targetDns.forwarders or null) != [ ]
+        (target.role or null) == "core"
+        && listOrEmpty (targetDns.forwarders or null) != [ ]
         && listOrEmpty (targetDns.upstreamResolvers or null) == [ ];
       roles = attrsOrEmpty (targetDns.roles or null);
       recursionRole = attrsOrEmpty (roles.recursion or null);
