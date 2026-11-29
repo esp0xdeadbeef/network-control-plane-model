@@ -212,7 +212,7 @@ let
   policyNeutralBindings = builtins.filter isBindingPolicyNeutral sourceBindings;
 
   # Build scoped delivery records from source bindings per FS-840-HDS-010-SDS-010-SMS-010
-  # Only process policy-neutral bindings per FS-820-SMS-030
+  # Only process policy-neutral bindings per FS-820-HDS-010-SDS-010-SMS-030
   deliveryRecordForBinding = binding:
     let
       decl = declLookup.${binding.declarationId} or null;
@@ -394,7 +394,7 @@ let
     else
       null;
 
-  # Scan a delivery record for plaintext secret content (FS-840-SMS-020 SN2)
+  # Scan a delivery record for plaintext secret content (FS-840-HDS-010-SDS-010-SMS-020 SN2)
   # Rejects when a delivery record's underlying source contains plaintext
   # secret values (e.g., privateKey, psk, password) instead of only
   # secret references (paths). Delivery records shall only carry
@@ -595,18 +595,18 @@ in
   secretSources = validatedSources;
   sourceBindings = sourceBindings;
 
-  # Scoped delivery records per FS-840-SMS-010
+  # Scoped delivery records per FS-840-HDS-010-SDS-010-SMS-010
   secretDeliveryRecords = deliveryRecords;
 
-  # Readiness state per FS-840-SMS-030
+  # Readiness state per FS-840-HDS-010-SDS-010-SMS-030
   secretReadiness = {
     inherit readinessDiagnostics;
     allMaterialReady = readinessDiagnostics == [ ];
   };
 
-  # Authorized consumer validation per FS-840-SMS-010 SN3
-  # Consumer role mismatch per FS-840-SMS-010 SN2
-  # Over-broad delivery guard per FS-840-SMS-030 SN2
+  # Authorized consumer validation per FS-840-HDS-010-SDS-010-SMS-010 SN3
+  # Consumer role mismatch per FS-840-HDS-010-SDS-010-SMS-010 SN2
+  # Over-broad delivery guard per FS-840-HDS-010-SDS-010-SMS-030 SN2
   secretAuthorization = {
     inherit authorizedConsumerDiagnostics consumerRoleMismatchDiagnostics overBroadDeliveryDiagnostics protectedConsumerScopeDiagnostics;
     allAuthorized =
@@ -616,7 +616,7 @@ in
       && protectedConsumerScopeDiagnostics == [ ];
   };
 
-  # Plaintext secret in delivery guard per FS-840-SMS-020 SN2
+  # Plaintext secret in delivery guard per FS-840-HDS-010-SDS-010-SMS-020 SN2
   # Rejects delivery records whose underlying sources contain plaintext
   # secret values (privateKey, psk, password, etc.) instead of only
   # secret references (paths).
@@ -625,7 +625,7 @@ in
     allPlaintextFree = plaintextSecretDiagnostics == [ ];
   };
 
-  # Policy boundary validation per FS-820-SMS-030
+  # Policy boundary validation per FS-820-HDS-010-SDS-010-SMS-030
   # SN1: policy-field classification (POLICY_BEARING_SOURCE_BINDING)
   # SN2: trust-boundary classification (TRUST_BOUNDARY_SOURCE_BINDING)
   secretPolicyBoundary = {

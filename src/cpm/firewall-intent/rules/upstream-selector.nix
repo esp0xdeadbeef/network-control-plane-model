@@ -114,7 +114,7 @@ let
 
   # FS-370 / FS-481: a policy->upstream-selector lane binds one **source
   # scope** to one selected exit, so a scope with N permitted exits is
-  # realized as N per-exit lanes (FS-370-SMS-050 requires a non-null
+  # realized as N per-exit lanes (FS-370-HDS-010-SDS-010-SMS-050 requires a non-null
   # lane.uplink on every access-uplink lane). The upstream-selector -- not
   # the individual lane -- owns the multi-exit (ECMP) choice: it installs one
   # ECMP default across every core reachable via the scope's exit set

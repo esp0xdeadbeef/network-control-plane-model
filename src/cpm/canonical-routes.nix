@@ -117,7 +117,7 @@ let
                   #
                   # Two fields were found missing this way in two attempts --
                   # `preferredSource` (FS-370/FS-540 runtime-origin contract) and
-                  # `scope` (FS-380-SMS-120 link scope) -- each time by a renderer
+                  # `scope` (FS-380-HDS-020-SDS-010-SMS-120 link scope) -- each time by a renderer
                   # emitting from the canonical records and hitting a contract
                   # the projection could not satisfy. Hand-picking the fields a
                   # renderer might need guarantees a third; publishing the record

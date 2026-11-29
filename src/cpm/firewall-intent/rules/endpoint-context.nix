@@ -206,7 +206,7 @@ let
     );
 
   # Uplinks/overlays whose runtime bindings land on any of `logicalNodes`.
-  # Structural identity: FS-310-SMS-120 forbids reading a scope from a rendered
+  # Structural identity: FS-310-HDS-010-SDS-010-SMS-120 forbids reading a scope from a rendered
   # link name, and the link name cannot represent a hyphenated node unambiguously.
   uplinksForLogicalNodes =
     logicalNodes:

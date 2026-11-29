@@ -51,7 +51,7 @@ in
   # FS-210: a public-ingress relation carrying publicIngressTupleAuthority is
   # scoped to the modeled public surface (publicIngressTupleAuthority.publicSurface),
   # so only that ingress lane carries the forward rule.
-  # FS-230-SMS-010 / FS-180-SMS-040: returnBehavior = stateful-return authorizes
+  # FS-230-HDS-010-SDS-010-SMS-010 / FS-180-HDS-010-SDS-010-SMS-040: returnBehavior = stateful-return authorizes
   # established,related return traffic only; a stateful return rule with no
   # new-flow source scope is expected, and no independently initiated
   # reverse new-flow accept may be emitted.

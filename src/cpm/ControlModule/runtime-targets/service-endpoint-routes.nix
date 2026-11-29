@@ -118,7 +118,7 @@ let
       # A host route is not a covering prefix: it cannot justify suppressing
       # itself, nor another host route for the same address.
       isCoveringPrefix = prefixLen != null && prefixLen < fullLen;
-      # FS-310-SMS-120: the address family of a CIDR is structural (a
+      # FS-310-HDS-010-SDS-010-SMS-120: the address family of a CIDR is structural (a
       # colon-bearing base is IPv6, an dotted-quad base is IPv4), never a name.
       # Test it on the base and require the *whole* base to be an address: a
       # bare "does this string contain a colon" test would accept any string

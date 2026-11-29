@@ -60,7 +60,7 @@ let
       # through competing access-lane next hops", and the FS-370 no-sibling-lane
       # rule.
       #
-      # FS-310-SMS-120: the owning scope is a modeled node identity, not a
+      # FS-310-HDS-010-SDS-010-SMS-120: the owning scope is a modeled node identity, not a
       # substring of a rendered link name. Resolve it through the external
       # bindings whose runtime binding lands on that node, then keep the
       # core-owned lanes that carry those uplinks.

@@ -6,7 +6,7 @@
 # CMC-CPM-GAP2-DNS-SURFACE: CPM construction test for DNS lookup policy surface
 # from SAT fixtures (forwarders, upstreamResolvers, routeContracts, policyMatrix).
 # Replaces removed network-labs test test-lab-sigma-dns-intent-to-cpm.sh
-# (cross-repo calls removed per FS-985-SMS-020).
+# (cross-repo calls removed per FS-985-HDS-010-SDS-010-SMS-020).
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

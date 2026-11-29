@@ -19,7 +19,7 @@
 # src/cpm/ControlModule/runtime-targets/requester-lane-recursive-reachability.nix
 # was imported. That module was dead code written against an older producer
 # shape (`intent.kind = "service-dns-reachability"`) and stripped routes from
-# non-requester lanes, which regressed FS-470-SMS-090 when enabled. The producer
+# non-requester lanes, which regressed FS-470-HDS-010-SDS-010-SMS-090 when enabled. The producer
 # that owns requester legs is
 # src/cpm/ControlModule/runtime-targets/dns-service-routes.nix, so the case now
 # asserts the emitted contract instead of a file being imported.
