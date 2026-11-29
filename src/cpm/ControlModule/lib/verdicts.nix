@@ -43,7 +43,9 @@ let
   #
   # `permits`/`denies` above survive as the canonicaliser the compiler uses to
   # check the shape of an explicit verdict. They must not be used to grant: use
-  # `projectedPermits`, which requires published evidence and denies without it.
+  # `projectedPermits`, which requires the published permission fact and denies
+  # without it. It projects permission ONLY: reachability is never consulted,
+  # because FS-323 forbids deriving, implying or repairing one from the other.
   projectedPermits =
     publishedVerdicts: relation:
     let
@@ -58,7 +60,11 @@ let
         else
           null;
     in
-    builtins.isAttrs entry && (entry.permits or false) == true;
+    # FS-323: project the PERMISSION fact only. Reachability is a separate fact
+    # and a permitted-but-unroutable flow is a reachability defect for the owning
+    # layer to report -- it must not be resolved into a deny here, and a missing
+    # permission is a deny by default because that is the modeled rule.
+    builtins.isAttrs entry && (entry.permission or false) == true;
 
   projectedVerdict =
     publishedVerdicts: relation:

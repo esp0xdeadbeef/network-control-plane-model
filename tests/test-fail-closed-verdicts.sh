@@ -85,10 +85,15 @@ done
 # says "allow": a permission needs both the modeled allow and a validated path.
 nix eval --impure --json --expr "
   let v = import ${repo_root}/src/cpm/ControlModule/lib/verdicts.nix;
-      published = { byRelationId = { r-permits = { permits = true; }; r-denies = { permits = false; }; }; };
+      published = { byRelationId = {
+        r-permits = { permission = true; pathBacked = true; };
+        r-permitted-unroutable = { permission = true; pathBacked = false; };
+        r-denies = { permission = false; pathBacked = true; };
+      }; };
   in {
     evidencePermits = v.projectedPermits published { id = \"r-permits\"; action = \"allow\"; };
     evidenceDenies = v.projectedPermits published { id = \"r-denies\"; action = \"allow\"; };
+    permittedButUnroutable = v.projectedPermits published { id = \"r-permitted-unroutable\"; action = \"allow\"; };
     noEvidence = v.projectedPermits published { id = \"r-missing\"; action = \"allow\"; };
     noMap = v.projectedPermits { } { id = \"r-permits\"; action = \"allow\"; };
   }
@@ -97,7 +102,11 @@ nix eval --impure --json --expr "
 python3 - /tmp/cpm-projection.json <<'PYPROJ' || fail "the CPM module can still grant without NFM evidence"
 import json, sys
 d = json.load(open(sys.argv[1]))
-expected = {"evidencePermits": True, "evidenceDenies": False, "noEvidence": False, "noMap": False}
+# FS-323: permission is projected on its own. A permitted-but-unroutable flow
+# stays permitted -- the missing route is a reachability defect for the owning
+# layer, never a silent deny. Reachability alone grants nothing.
+expected = {"evidencePermits": True, "evidenceDenies": False,
+            "permittedButUnroutable": True, "noEvidence": False, "noMap": False}
 bad = {k: (v, expected[k]) for k, v in d.items() if v != expected[k]}
 if bad:
     for k, (got, want) in bad.items(): print(f"  {k}: {got}, expected {want}", file=sys.stderr)
