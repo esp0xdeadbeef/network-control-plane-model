@@ -1,6 +1,7 @@
 { helpers, lib, ipam }:
 
 let
+  verdicts = import ../ControlModule/lib/verdicts.nix;
   inherit (helpers) isNonEmptyString;
   natHelpers = import ./nat-helpers.nix { inherit helpers; };
   natEgressAuthority = import ./nat-egress-authority.nix { inherit helpers natHelpers; };
@@ -85,7 +86,7 @@ let
             [ ];
         externalTo =
           (to.kind or null) == "external"
-          && (rel.action or "allow") == "allow";
+          && verdicts.relationPermits rel;
       in
       if !externalTo then
         [ ]

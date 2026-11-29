@@ -23,6 +23,7 @@
 ,
 }:
 let
+  verdicts = import ../lib/verdicts.nix;
   inherit (common) attrsOrEmpty listOrEmpty uniqueStrings;
 
   laneOf = iface: attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
@@ -44,7 +45,7 @@ let
   overlayDnsRelations = builtins.filter
     (
       relation:
-      (relation.action or "allow") == "allow"
+      verdicts.relationPermits relation
       && ((attrsOrEmpty (relation.from or null)).kind or null) == "external"
       && ((attrsOrEmpty (relation.to or null)).kind or null) == "service"
       && (relation.trafficType or null) == "dns"

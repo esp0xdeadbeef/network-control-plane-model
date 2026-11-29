@@ -13,6 +13,7 @@
 }:
 
 let
+  verdicts = import ../../ControlModule/lib/verdicts.nix;
   inherit (helpers) isNonEmptyString requireString requireStringList sortedNames;
   inherit (common) failForwarding failInventory;
 
@@ -265,7 +266,7 @@ let
             let
               to = attrsOrEmpty (relation.to or null);
             in
-            (relation.action or "allow") == "allow"
+            verdicts.relationPermits relation
             && (to.kind or null) == "service"
             && (to.name or null) == serviceName)
           (listOrEmpty (policyEndpointBindings.relations or null));

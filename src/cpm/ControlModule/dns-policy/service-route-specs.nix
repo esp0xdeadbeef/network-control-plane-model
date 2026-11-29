@@ -11,6 +11,7 @@
 }:
 
 let
+  verdicts = import ../lib/verdicts.nix;
   inherit (helpers) requireStringList;
   inherit (dnsPolicy)
     effectiveTrafficTypeForRelation
@@ -61,7 +62,7 @@ let
               selectedSurfacesForEndpoint (relationAttrs.from or null);
         in
         if
-          (relationAttrs.action or "allow") == "allow"
+          verdicts.relationPermits relationAttrs
           && (to.kind or null) == "external"
           && effectiveTrafficTypeForRelation relationAttrs { inherit trafficType; } == trafficType
           && endpointKey (relationAttrs.from or null) == expectedEndpointKey
@@ -106,7 +107,7 @@ let
                     selectedSurfacesForEndpoint (relationAttrs.from or null);
               in
               if
-                (relationAttrs.action or "allow") == "allow"
+                verdicts.relationPermits relationAttrs
                 && (to.kind or null) == "external"
                 && effectiveTrafficTypeForRelation relationAttrs { trafficType = "any"; } == "any"
                 && endpointKey (relationAttrs.from or null) == expectedEndpointKey

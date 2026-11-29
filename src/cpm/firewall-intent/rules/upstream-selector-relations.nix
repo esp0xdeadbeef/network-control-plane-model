@@ -1,6 +1,7 @@
 { lib, common, endpointContext, trafficTypeMatches ? { } }:
 
 let
+  verdicts = import ../../ControlModule/lib/verdicts.nix;
   inherit (endpointContext)
     attrsOrEmpty
     listOrEmpty
@@ -242,7 +243,7 @@ in
         );
     in
     if
-      (relation.action or "allow") != "allow"
+      !(verdicts.relationPermits relation)
       || (relation.trafficType or "any") == "any"
       || (fromIsNamedOverlay && toIsWanUplink)
     then
@@ -271,7 +272,7 @@ in
       toEndpoint = attrsOrEmpty (relation.to or null);
     in
     if
-      (relation.action or "allow") != "allow"
+      !(verdicts.relationPermits relation)
       || (fromEndpoint.kind or null) != "external"
       || (toEndpoint.kind or null) != "service"
     then
@@ -351,7 +352,7 @@ in
     in
     if
       id == null
-      || (relation.action or "allow") != "allow"
+      || !(verdicts.relationPermits relation)
       || (fromEndpoint.kind or null) != "service"
       || (toEndpoint.kind or null) != "service"
       || toAccessNodes != [ ]

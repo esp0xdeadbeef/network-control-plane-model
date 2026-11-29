@@ -3,6 +3,7 @@
 { sitePath, siteAttrs, domains }:
 
 let
+  verdicts = import ../ControlModule/lib/verdicts.nix;
   inherit (helpers) ensureUniqueEntries requireAttrs requireString requireStringList;
   inherit (bindingCommon) attrsOrEmpty listOrEmpty uniqueStrings makeStringSet;
 
@@ -72,7 +73,7 @@ let
         (idx:
           let relation = attrsOrEmpty (builtins.elemAt relations idx);
           in
-          if (relation.action or "allow") == "deny" then
+          if verdicts.relationDenies relation then
             [ ]
           else
             collectEndpointNames expectedKind (relation.from or null)

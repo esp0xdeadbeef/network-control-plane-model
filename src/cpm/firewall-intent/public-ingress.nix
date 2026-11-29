@@ -10,6 +10,7 @@
 }:
 
 let
+  verdicts = import ../ControlModule/lib/verdicts.nix;
   inherit (helpers) isNonEmptyString;
   attrsOrEmpty = value: if builtins.isAttrs value then value else { };
   listOrEmpty = value: if builtins.isList value then value else [ ];
@@ -201,7 +202,7 @@ let
   publicIngressRelations = builtins.filter (
     relation:
     builtins.isAttrs relation
-    && (relation.action or "allow") == "allow"
+    && verdicts.relationPermits relation
     && builtins.isAttrs (relation.publicIngressTupleAuthority or null)
     && (
       let

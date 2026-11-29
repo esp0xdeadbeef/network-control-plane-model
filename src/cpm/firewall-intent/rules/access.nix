@@ -12,6 +12,7 @@
 , tenantPrefixOwners ? { }
 }:
 let
+  verdicts = import ../../ControlModule/lib/verdicts.nix;
   endpointContext = import ./endpoint-context.nix { inherit common; } {
     inherit endpointBindings services transitInterfaces;
   };
@@ -121,7 +122,7 @@ let
       direction = "relation-forward-access-ingress";
     in
     if
-      (relation.action or "allow") == "deny"
+      verdicts.relationDenies relation
       || id == null
       || targetLogicalNode == null
       || !(builtins.elem targetLogicalNode (accessNodesForEndpoint toEndpoint))

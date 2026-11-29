@@ -10,6 +10,7 @@
 , tenantPrefixOwners ? { }
 }:
 let
+  verdicts = import ../../ControlModule/lib/verdicts.nix;
   endpointContext = import ./endpoint-context.nix { inherit common; } {
     inherit endpointBindings services transitInterfaces;
   };
@@ -228,7 +229,7 @@ let
   relationRules = relationRaw:
     let
       relation = attrsOrEmpty relationRaw;
-      action = if (relation.action or "allow") == "deny" then "deny" else "accept";
+      action = if verdicts.relationDenies relation then "deny" else "accept";
       id =
         let
           rawId = relationId relation;

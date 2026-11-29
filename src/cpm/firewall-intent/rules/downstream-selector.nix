@@ -10,6 +10,7 @@
 ,
 }:
 let
+  verdicts = import ../../ControlModule/lib/verdicts.nix;
   endpointContext = import ./endpoint-context.nix { inherit common; } {
     inherit endpointBindings services transitInterfaces;
   };
@@ -77,7 +78,7 @@ let
       id = relationId relation;
     in
     id != null
-    && (relation.action or "allow") != "deny"
+    && !(verdicts.relationDenies relation)
     && builtins.any
       (
         path:
@@ -160,7 +161,7 @@ let
       relation = attrsOrEmpty relationRaw;
       fromIfaces = accessIfacesForEndpoint (relation.from or null);
       toIfaces = accessIfacesForEndpoint (relation.to or null);
-      action = if (relation.action or "allow") == "deny" then "deny" else "accept";
+      action = if verdicts.relationDenies relation then "deny" else "accept";
       id = relationId relation;
       direction = "relation-forward";
     in
@@ -223,7 +224,7 @@ let
       fromIfaces = accessIfacesForEndpoint (relation.from or null);
       toIfaces = accessIfacesForEndpoint (relation.to or null);
       id = relationId relation;
-      action = if (relation.action or "allow") == "deny" then "deny" else "accept";
+      action = if verdicts.relationDenies relation then "deny" else "accept";
       direction = "relation-forward-access-ingress";
     in
     if action != "accept" || !(relationRequiresPolicy relation) then
@@ -431,7 +432,7 @@ let
     let
       relation = attrsOrEmpty relationRaw;
       id = relationId relation;
-      action = if (relation.action or "allow") == "deny" then "deny" else "accept";
+      action = if verdicts.relationDenies relation then "deny" else "accept";
       direction = "relation-forward-policy-egress";
       nextHop = nextHopAfterSelector relation;
       fromIfaces = accessIfacesForEndpoint (relation.from or null);
@@ -494,7 +495,7 @@ let
       relation = attrsOrEmpty relationRaw;
       toIfaces = accessIfacesForEndpoint (relation.to or null);
       id = relationId relation;
-      action = if (relation.action or "allow") == "deny" then "deny" else "accept";
+      action = if verdicts.relationDenies relation then "deny" else "accept";
       direction = "relation-forward-policy-egress";
     in
     if action != "accept" || !(relationRequiresPolicy relation) then

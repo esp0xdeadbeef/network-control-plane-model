@@ -13,6 +13,8 @@
 }:
 
 let
+
+  verdicts = import ../lib/verdicts.nix;
   inherit (helpers) hasAttr isNonEmptyString requireAttrs requireString requireStringList sortedNames;
   inherit (common) attrsOrEmpty cidrContainsAddress uniqueStrings;
   providerEndpoints = import ./provider-endpoints.nix {
@@ -158,7 +160,7 @@ let
       serviceName = if builtins.isAttrs (relationAttrs.to or null) && builtins.isString (relationAttrs.to.name or null) then relationAttrs.to.name else null;
       serviceDef = if serviceName != null && hasAttr serviceName serviceDefinitions then serviceDefinitions.${serviceName} else { };
     in
-    (relationAttrs.action or "allow") == "allow"
+    verdicts.relationPermits relationAttrs
     && builtins.isAttrs (relationAttrs.to or null)
     && (relationAttrs.to.kind or null) == "service"
     && serviceName != null

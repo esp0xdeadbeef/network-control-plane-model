@@ -6,6 +6,8 @@
 }:
 
 let
+
+  verdicts = import ../lib/verdicts.nix;
   inherit (dnsPolicy)
     relationEndpointMatchesTenant
     ;
@@ -15,7 +17,7 @@ let
     let
       relationAttrs = if builtins.isAttrs relation then relation else { };
     in
-    (relationAttrs.action or "allow") == "allow"
+    verdicts.relationPermits relationAttrs
     && (relationAttrs.trafficType or null) == "dns"
     && builtins.isAttrs (relationAttrs.to or null)
     && (relationAttrs.to.kind or null) == "external";

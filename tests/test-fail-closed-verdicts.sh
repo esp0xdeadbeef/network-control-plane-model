@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# GAMP-SCOPE: construction-test
+#
+# Fail-closed verdicts in the control plane.
+#
+# A relation that omits `action` used to be read as `allow` in eighteen files in
+# src/cpm -- the DNS policy, the runtime targets, the firewall intent and the
+# endpoint bindings. Because CPM publishes the facts every renderer consumes, an
+# unstated action granted DNS service access and firewall permission upstream of
+# every target: the model never said "allow", but the control plane published it.
+#
+# The rule now: `allow` and `accept` permit, everything else denies.
+#
+# WHAT THIS MUST NOT BREAK. DNS, DHCP, IPv6 neighbour discovery, router
+# advertisements and PMTUD are required for the node to work at all; denying them
+# does not harden anything, it removes connectivity. Those flows are derived from
+# the advertisement/topology model, not from a relation's action, and the
+# contract tests that own them are listed below and must stay runnable:
+#   tests/test-access-ipv6-ra-slaac-flags-contract.sh
+#   tests/test-access-dhcpv6-advertisement-contract.sh
+#   tests/test-dns-service-policy-routes.sh
+#   tests/test-dns-killswitch-policy-matrix.sh
+# This test asserts the separate property that matters here: the verdict mapping
+# fails closed, and no control-plane source reads an absent action as allow.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fail() {
+  echo "FAIL cpm-fail-closed-verdicts: $*" >&2
+  exit 1
+}
+
+# --- 1. the mapping fails closed -------------------------------------------
+nix eval --impure --json --expr "
+  let v = import ${repo_root}/src/cpm/ControlModule/lib/verdicts.nix; in {
+    allow = v.permits \"allow\";
+    accept = v.permits \"accept\";
+    absent = v.permits null;
+    empty = v.permits \"\";
+    garbage = v.permits \"permit\";
+    deny = v.denies \"deny\";
+    relationAbsent = v.relationPermits { };
+    relationAllow = v.relationPermits { action = \"allow\"; };
+    relationAccept = v.relationPermits { action = \"accept\"; };
+  }
+" > /tmp/cpm-verdicts.json || fail "could not evaluate the verdict mapping"
+
+python3 - /tmp/cpm-verdicts.json <<'PYCHECK' || fail "the verdict mapping does not fail closed"
+import json, sys
+d = json.load(open(sys.argv[1]))
+expected = {
+  "allow": True, "accept": True,
+  "absent": False, "empty": False, "garbage": False,
+  "deny": True,
+  "relationAbsent": False, "relationAllow": True, "relationAccept": True,
+}
+bad = {k: (v, expected[k]) for k, v in d.items() if v != expected[k]}
+if bad:
+    for k, (got, want) in bad.items(): print(f"  {k}: {got}, expected {want}", file=sys.stderr)
+    raise SystemExit(1)
+PYCHECK
+
+# --- 2. no control-plane source reads an absent action as allow ------------
+fail_open="$(
+  grep -rn --include='*.nix' -E 'action[[:space:]]*(or|else)[[:space:]]*"allow"' "${repo_root}/src" || true
+)"
+if [[ -n "${fail_open}" ]]; then
+  echo "${fail_open}" >&2
+  fail "a control-plane source still defaults an absent action to allow"
+fi
+
+# --- 3. the required-plumbing contracts still exist ------------------------
+for required in \
+  tests/test-access-ipv6-ra-slaac-flags-contract.sh \
+  tests/test-access-dhcpv6-advertisement-contract.sh \
+  tests/test-dns-service-policy-routes.sh \
+  tests/test-dns-killswitch-policy-matrix.sh; do
+  [[ -f "${repo_root}/${required}" ]] \
+    || fail "required connectivity contract ${required} is missing; fail-closed policy must not be achieved by deleting DNS/IPv6 coverage"
+done
+
+echo "PASS cpm-fail-closed-verdicts: allow/accept permit, absent and unknown deny, required DNS/IPv6 coverage intact"

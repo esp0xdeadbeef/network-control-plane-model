@@ -13,6 +13,7 @@
 runtimeTargets:
 
 let
+  verdicts = import ../lib/verdicts.nix;
   inherit (common) attrsOrEmpty failForwarding uniqueStrings;
   listOrEmpty = value: if builtins.isList value then value else [ ];
   localSharingRelations =
@@ -192,7 +193,7 @@ let
         relationId = relation.id or null;
         targetName =
           if
-            (relation.action or "allow") == "allow"
+            verdicts.relationPermits relation
             && (relation.trafficType or null) == "dns"
             && (from.kind or null) == "service"
             && (to.kind or null) == "service"
@@ -286,7 +287,7 @@ let
       relationMatches = builtins.filter (
         entry:
         (entry.id or null) == relationId
-        && (entry.action or "allow") == "allow"
+        && verdicts.relationPermits entry
         && (entry.trafficType or null) == "dns"
       ) allowedRelations;
       authorityTargetName = targetNameForService authorityService;

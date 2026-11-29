@@ -8,6 +8,8 @@
 }:
 
 let
+
+  verdicts = import ../lib/verdicts.nix;
   inherit (helpers) isNonEmptyString sortedNames;
   common = import ../lib/common.nix { inherit helpers; };
   inherit (common) attrsOrEmpty listOrEmpty uniqueStrings;
@@ -137,7 +139,7 @@ let
                     relation = attrsOrEmpty relationRaw;
                     overlayNames = externalNamesForEndpoint (relation.to or null);
                     tenantNames =
-                      if (relation.action or "allow") == "allow" then
+                      if verdicts.relationPermits relation then
                         tenantNamesForEndpoint (relation.from or null)
                       else
                         [ ];
@@ -194,7 +196,7 @@ let
           to = attrsOrEmpty (relation.to or null);
         in
         if
-          (relation.action or "allow") == "allow"
+          verdicts.relationPermits relation
           && (from.kind or null) == "external"
           && (to.kind or null) == "service"
           && builtins.elem (to.name or "") serviceNames

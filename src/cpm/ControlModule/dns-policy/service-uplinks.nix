@@ -1,6 +1,7 @@
 { lib, uniqueStrings, dnsServiceRouteSpecs, allowedRelations ? [ ] }:
 
 let
+  verdicts = import ../lib/verdicts.nix;
   specsForService =
     serviceName:
     lib.filter (spec: (spec.serviceName or null) == serviceName) dnsServiceRouteSpecs;
@@ -22,7 +23,7 @@ let
       })
       (builtins.filter
         (relation:
-          (relation.action or "allow") == "allow"
+          verdicts.relationPermits relation
           && (relation.trafficType or null) == "dns"
           && ((relation.from or { }).kind or null) == "service"
           && ((relation.from or { }).name or null) == serviceName

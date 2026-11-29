@@ -15,6 +15,7 @@
 runtimeTargets:
 
 let
+  verdicts = import ../lib/verdicts.nix;
   inherit (common) attrsOrEmpty failForwarding uniqueStrings;
   egressSurfaces = import ../lib/egress-surfaces.nix { inherit lib; };
   listOrEmpty = value: if builtins.isList value then value else [ ];
@@ -450,7 +451,7 @@ let
           to = attrsOrEmpty (relation.to or null);
         in
         if
-          (relation.action or "allow") == "allow"
+          verdicts.relationPermits relation
           && (relation.trafficType or null) == "dns"
           && (from.kind or null) == "service"
           && (from.name or null) == serviceName
@@ -474,7 +475,7 @@ let
           to = attrsOrEmpty (relation.to or null);
         in
         if
-          (relation.action or "allow") == "allow"
+          verdicts.relationPermits relation
           && (relation.trafficType or null) == "dns"
           && (from.kind or null) == "tenant"
           && (to.kind or null) == "service"
@@ -575,7 +576,7 @@ let
         from = attrsOrEmpty (relation.from or null);
         to = attrsOrEmpty (relation.to or null);
       in
-      (relation.action or "allow") == "allow"
+      verdicts.relationPermits relation
       && (relation.trafficType or null) == "dns"
       && (from.kind or null) == "tenant"
       && (to.kind or null) == "service"
@@ -716,7 +717,7 @@ let
           from = attrsOrEmpty (relation.from or null);
           to = attrsOrEmpty (relation.to or null);
         in
-        (relation.action or "allow") == "allow"
+        verdicts.relationPermits relation
         && (relation.trafficType or null) == "dns"
         && (from.kind or null) == "service"
         && (from.name or null) == requesterServiceName

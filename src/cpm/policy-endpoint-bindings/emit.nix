@@ -21,6 +21,7 @@
 }:
 
 let
+  verdicts = import ../ControlModule/lib/verdicts.nix;
   inherit (helpers) hasAttr sortedNames;
   inherit (bindingCommon) failForwarding listOrEmpty uniqueStrings;
 
@@ -55,7 +56,7 @@ let
         (idx:
           let
             relation = if builtins.isAttrs (builtins.elemAt relations idx) then builtins.elemAt relations idx else { };
-            isDeny = (relation.action or "allow") == "deny";
+            isDeny = verdicts.relationDenies relation;
             relationMeta = {
               code = "unresolved-modeled-deny-endpoint";
               mode = "fail-closed";

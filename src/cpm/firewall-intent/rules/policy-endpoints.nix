@@ -1,6 +1,7 @@
 { common, endpointContext }:
 
 let
+  verdicts = import ../../ControlModule/lib/verdicts.nix;
   inherit (endpointContext)
     accessInterfaces
     uplinkInterfaces
@@ -52,7 +53,7 @@ let
       peerAccessNodes = accessNodesForEndpoint peerEndpoint;
       accessNodes = accessNodesForEndpoint endpoint;
       uplinks = uplinksForEndpoint endpoint;
-      isDeny = (relationValue.action or "allow") == "deny";
+      isDeny = verdicts.relationDenies relationValue;
     in
     if (endpointValue.kind or null) == "tenant" || (endpointValue.kind or null) == "tenant-set" then
       accessIfacesForNodes accessNodes
@@ -109,7 +110,7 @@ in
     if peerAccess == null then
       base
     else if (endpointValue.kind or null) == "external" then
-      if sameAccessBase != [ ] || (relationValue.action or "allow") != "deny" then sameAccessBase else base
+      if sameAccessBase != [ ] || !(verdicts.relationDenies relationValue) then sameAccessBase else base
     else if endpointValue == "any" || endpoint == "any" then
       sameAccessBase
     else

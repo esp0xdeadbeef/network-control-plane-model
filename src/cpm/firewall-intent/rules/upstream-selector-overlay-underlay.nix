@@ -8,6 +8,7 @@
 }:
 
 let
+  verdicts = import ../../ControlModule/lib/verdicts.nix;
   inherit (endpointContext)
     attrsOrEmpty
     uniqueStrings
@@ -64,7 +65,7 @@ let
   ) (coreInterfacesFor toExternal);
 in
 if
-  (relation.action or "allow") != "allow"
+  !(verdicts.relationPermits relation)
   || (relation.trafficType or "any") == "any"
   || !fromIsNamedOverlay
   || !toIsWanUplink

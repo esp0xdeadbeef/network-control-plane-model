@@ -1,6 +1,7 @@
 { helpers, common }:
 
 let
+  verdicts = import ../ControlModule/lib/verdicts.nix;
   inherit (helpers) forceAll hasAttr isNonEmptyString requireAttrs requireList requireString requireStringList sortedNames;
   inherit (common) attrsOrEmpty collectNamesFromList collectStringValues failForwarding makeStringSet listOrEmpty;
 in
@@ -92,7 +93,7 @@ in
             failUnrecognized = position: value:
               failForwarding relationPath "FS-180-HDS-010-SDS-010-SMS-040: allow relation '${relationId}' has an unrecognized ${position} returnBehavior '${value}'; recognized values: ${builtins.concatStringsSep ", " recognizedReturnBehaviors}";
           in
-          if (relation.action or "allow") != "allow" then
+          if !(verdicts.relationPermits relation) then
             true
           else if topLevelPresent && !validReturnBehavior topLevel then
             fail "has an invalid top-level returnBehavior"
@@ -130,7 +131,7 @@ in
             failT = message:
               failForwarding relationPath "FS-230-HDS-010-SDS-010-SMS-020: allow relation '${relationId}' ${message}";
           in
-          if (relation.action or "allow") != "allow" then
+          if !(verdicts.relationPermits relation) then
             true
           else if translationPresent && !isNonEmptyString translationMode then
             failT "has an invalid publicIngressTupleAuthority.translationMode"

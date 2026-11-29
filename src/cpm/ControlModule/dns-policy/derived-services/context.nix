@@ -8,6 +8,8 @@
 }:
 
 let
+
+  verdicts = import ../../lib/verdicts.nix;
   inherit (helpers) hasAttr requireStringList sortedNames;
   inherit (dnsPolicy) effectiveTrafficTypeForRelation;
 
@@ -41,7 +43,7 @@ let
       serviceDef =
         if serviceName != null && hasAttr serviceName serviceDefinitions then serviceDefinitions.${serviceName} else { };
     in
-    (relationAttrs.action or "allow") == "allow"
+    verdicts.relationPermits relationAttrs
     && builtins.isAttrs (relationAttrs.to or null)
     && (relationAttrs.to.kind or null) == "service"
     && serviceName != null
@@ -61,7 +63,7 @@ let
     let
       relationAttrs = if builtins.isAttrs relation then relation else { };
     in
-    (relationAttrs.action or "allow") == action
+    action relationAttrs
     && (relationAttrs.trafficType or null) == "dns"
     && builtins.isAttrs (relationAttrs.to or null)
     && (relationAttrs.to.kind or null) == "external";
@@ -121,6 +123,6 @@ in
     in
     leftNames == [ ] || rightNames == [ ] || lib.any (name: builtins.elem name rightNames) leftNames;
 
-  allowedDnsExternalRelations = builtins.filter (dnsExternalRelation "allow") allowedRelations;
-  deniedDnsExternalRelations = builtins.filter (dnsExternalRelation "deny") allowedRelations;
+  allowedDnsExternalRelations = builtins.filter (dnsExternalRelation verdicts.relationPermits) allowedRelations;
+  deniedDnsExternalRelations = builtins.filter (dnsExternalRelation verdicts.relationDenies) allowedRelations;
 }
