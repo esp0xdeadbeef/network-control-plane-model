@@ -1,1 +1,1 @@
-../shared/test-renderer-contract-boundary.sh
+../shared/FS-260-HDS-010-SDS-010-SMS-050-SMT-CPM-FS140-FS150-FS160-RENDERER-CONTRACT-BOUNDARY-001.sh
