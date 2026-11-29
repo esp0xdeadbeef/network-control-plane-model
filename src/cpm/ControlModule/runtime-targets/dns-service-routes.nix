@@ -370,7 +370,31 @@ let
               in
               acc // { ${routeIfName} = mergeRoutes previous extraRoutes; })
           extraByIf
-          (externalServiceRules (forwarding.rules or [ ]));
+          (
+            # WHY THE TWO PASSES LEAVE A HOLE, AND WHAT FALLS INTO IT.
+            #
+            # This pass only sees `externalServiceRules` (a rule whose `from.kind` is
+            # `external`); the requester pass below skips `returnRule` and `fromName ==
+            # toName`. A relation that is neither external nor a back-pointer is therefore
+            # emitted by NEITHER pass. Measured on the cobalt HAT: the tenant's resolver
+            # route to the core (`10.19.0.11`) never appeared on `access-clients`, so the
+            # ingress-policy lane table (1001) had neither the endpoint nor a default and
+            # every tenant lookup was dropped there, while the core itself resolved and the
+            # tang lane -- a different relation, different pass -- worked.
+            externalServiceRules (forwarding.rules or [ ])
+            ++ builtins.filter
+              (rule:
+                (rule.action or null) == "accept"
+                && ((attrsOrEmpty (rule.to or null)).kind or null) == "service"
+                && ((attrsOrEmpty (rule.from or null)).kind or null) != "external"
+                && (builtins.hasAttr (rule.fromInterface or null) byRuntime)
+                && (builtins.hasAttr (rule.toInterface or null) byRuntime)
+                # A rule that points back at the requester is still the requester pass's
+                # business (it carries the reply, not the endpoint); the predicate above
+                # decides that by logical node.
+                && !((rule.returnRule or false) && sameLogicalNode rule.fromInterface rule.toInterface))
+              (listOrEmpty (forwarding.rules or [ ]))
+          );
       # FS-540-HDS-010-SDS-010-SMS-020 requester-lane authority is independent
       # of the provider-facing rule class: a tenant-set/service relation is the
       # requester leg the resolver relation admitted, and it must carry the
