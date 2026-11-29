@@ -980,7 +980,43 @@ let
     addDnsServiceRuntimeOriginEgress targetWithDnsContracts dnsWithTrafficClassifications;
   targetWithResolverAdvertisementContracts =
     addResolverAdvertisementContracts targetWithDnsServiceRuntimeOriginEgress;
+# FINAL NORMALISATION: A RESOLVER WITH A PLAIN FORWARDER IS NOT SOURCE-PINNED.
+#
+# Three separate writers contribute `outgoingInterfaces` to a target's dns record
+# (named-dns-binding's boundCoreBase, this module's own two copies, and local-dns-sharing's requester
+# patch). Fixing them one at a time left the field set on the cobalt HAT after two rounds, because
+# whichever writer ran last won. The invariant is therefore applied once, on the finished record:
+# a plain forwarder list with no modelled named-core resolver means the source follows the route.
+#
+# Measured cost of not having it: the core sent DNS from 10.1.0.16 while its upstream 10.0.2.3 routes
+# via wan as 192.0.2.102, so the query never left the box, unbound's single worker stalled, and every
+# tenant lookup timed out.
+  stripPinWhenPlainForwarder =
+    target:
+    let
+      services = attrsOrEmpty (target.services or null);
+      targetDns = attrsOrEmpty (services.dns or null);
+      plain =
+        listOrEmpty (targetDns.forwarders or null) != [ ]
+        && listOrEmpty (targetDns.upstreamResolvers or null) == [ ];
+      roles = attrsOrEmpty (targetDns.roles or null);
+      recursionRole = attrsOrEmpty (roles.recursion or null);
+    in
+    if !plain then
+      target
+    else
+      target
+      // {
+        services = services // {
+          dns = targetDns
+            // {
+              outgoingInterfaces = [ ];
+              roles = roles // { recursion = recursionRole // { outgoingInterfaces = [ ]; }; };
+            };
+        };
+      };
 in
+stripPinWhenPlainForwarder (
 if dns == { } then
   targetWithDns
 else if suppressForwarderContracts then
@@ -993,3 +1029,4 @@ else
   addForwarderRoutes
     targetWithResolverAdvertisementContracts
     forwarders
+)
