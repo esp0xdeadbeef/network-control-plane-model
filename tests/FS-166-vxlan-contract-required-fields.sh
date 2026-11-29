@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: FS-166
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 

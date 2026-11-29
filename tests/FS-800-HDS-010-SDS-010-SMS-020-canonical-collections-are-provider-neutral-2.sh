@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: FS-800-HDS-010-SDS-010-SMS-020
 # GAMP-SCOPE: contract test; canonical collections vs the names the fleet publishes
 #
 # CANONICAL COLLECTIONS ARE PROVIDER-NEUTRAL, AND THE COLLECTIONS AGREE WITH EACH
