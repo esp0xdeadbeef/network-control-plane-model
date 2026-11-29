@@ -502,11 +502,49 @@ let
     inherit lib common ipam;
   };
 
-  runtimeTargets = addOverlayIngressRoutes {
+  # A CORE RESOLVER WITH A PLAIN FORWARDER IS NOT SOURCE-PINNED -- applied LAST.
+  #
+  # `outgoingInterfaces` has several writers (named-dns-binding, dns-contracts' two copies,
+  # local-dns-sharing, addOverlayIngressRoutes), and each stage that touches `services.dns` can
+  # reintroduce the pin. Measured: the rule applied inside `finalize.nix` never appeared in the
+  # published record, because this function runs afterwards. It is therefore applied to the finished
+  # tree, once, here.
+  #
+  # The pin is the node's modelled resolver identity: right for a named-core resolver (its upstream
+  # lives on that fabric) and for an access resolver (its forwarder does too), wrong for a core
+  # resolver whose plain upstream is reached over another exit -- measured on the cobalt HAT, core sent
+  # from 10.1.0.16 while 10.0.2.3 routes via wan as 192.0.2.102, so the query never left the box.
+  stripCoreSourcePin =
+    name: target:
+    let
+      services = common.attrsOrEmpty (target.services or null);
+      targetDns = common.attrsOrEmpty (services.dns or null);
+      roles = common.attrsOrEmpty (targetDns.roles or null);
+      recursionRole = common.attrsOrEmpty (roles.recursion or null);
+      plain =
+        (target.role or null) == "core"
+        && common.listOrEmpty (targetDns.forwarders or null) != [ ]
+        && common.listOrEmpty (targetDns.upstreamResolvers or null) == [ ];
+    in
+    if !plain then
+      target
+    else
+      target
+      // {
+        services = services // {
+          dns = targetDns
+            // {
+              outgoingInterfaces = [ ];
+              roles = roles // { recursion = recursionRole // { outgoingInterfaces = [ ]; }; };
+            };
+        };
+      };
+  runtimeTargetsAddressed = addOverlayIngressRoutes {
     runtimeTargets = runtimeTargetsWithPolicyDefaults;
     services = resolvedServices;
     allowedRelations = (siteAttrs.communicationContract or { }).allowedRelations or [ ];
   };
+  runtimeTargets = builtins.mapAttrs stripCoreSourcePin runtimeTargetsAddressed;
 
 in
 {
