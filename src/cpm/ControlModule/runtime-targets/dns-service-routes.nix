@@ -286,6 +286,15 @@ let
       effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
       interfaces = attrsOrEmpty (effective.interfaces or null);
       byRuntime = interfaceByRuntimeName interfaces;
+      # Two interfaces on the same logical node are the requester talking to itself; two on
+      # different nodes are a forward path and need the endpoint route.
+      sameLogicalNode =
+        fromName: toName:
+        let
+          a = (byRuntime.${fromName}.iface).logicalNode or { };
+          b = (byRuntime.${toName}.iface).logicalNode or { };
+        in
+        (a.enterprise or "") == (b.enterprise or "") && (a.site or "") == (b.site or "");
       extraByIf =
         builtins.foldl'
           (acc: rule:
@@ -329,7 +338,14 @@ let
               # while the resolver lives on access-unlock (10.10.0.12). Endpoint
               # prefixes belong to the forward path; the reverse rules carry the
               # requester's return traffic and need no route to the service.
-              || (rule.returnRule or false)
+              # ...but only when the rule really does point back at the requester. A return
+              # rule whose target is a DIFFERENT logical node is carrying the service's own
+              # address, and skipping it leaves the service unreachable: measured on the
+              # cobalt HAT, the tenant's resolver query died because this predicate skipped
+              # the clients -> core-DNS relation and `access-clients` ended up with no route
+              # to the core's resolver (`ip route get 10.19.0.11` -> nothing, while
+              # `dig @10.19.0.11 example.com` from the tenant timed out).
+              || ((rule.returnRule or false) && sameLogicalNode fromName toName)
             then
               acc
             else
