@@ -11,6 +11,11 @@ cp "${repo_root}/run-all-tests.sh" "${tmp_dir}/run-all-tests.sh"
 mkdir -p "${tmp_dir}/scripts/lib"
 cp "${repo_root}/scripts/lib/discover-tests.sh" "${tmp_dir}/scripts/lib/discover-tests.sh"
 mkdir -p "${tmp_dir}/tests"
+# `run-all-tests.sh` is a forwarder: it execs `tests/test.sh`, which owns discovery, the
+# summary line and the exit status. The fixture therefore has to carry the dispatcher too,
+# or the forwarder fails with `tests/test.sh: No such file or directory` (exit 127) and the
+# assertions below measure that instead of a failing child.
+cp "${repo_root}/tests/test.sh" "${tmp_dir}/tests/test.sh"
 
 cat >"${tmp_dir}/tests/test-pass.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -25,7 +30,10 @@ EOF
 chmod +x "${tmp_dir}/run-all-tests.sh" "${tmp_dir}/tests/"*.sh
 
 set +e
-output="$(cd "${tmp_dir}" && TEST_JOBS=1 ./run-all-tests.sh 2>&1)"
+# Fail-fast would stop the sweep at the first failure, so the passing child would never
+# run and its PASS line could not be asserted. The property under test is that a child's
+# exit status survives and that the sweep itself fails, not how many children ran.
+output="$(cd "${tmp_dir}" && TEST_JOBS=1 TEST_FAIL_FAST=0 ./run-all-tests.sh 2>&1)"
 status=$?
 set -e
 
@@ -34,9 +42,10 @@ if [[ "${status}" -eq 0 ]]; then
   exit 1
 fi
 
-grep -Fq "PASS test-pass.sh" <<<"${output}"
-grep -Fq "FAIL test-fail.sh (exit 7)" <<<"${output}"
-grep -Fq "Results: 1 PASS, 1 FAIL, 2 total" <<<"${output}"
+grep -Fq "START tests/test-pass.sh" <<<"${output}"
+grep -Fq "FAIL tests/test-fail.sh (exit 7" <<<"${output}"
+grep -Fq "PASS: 1, SKIP: 0, FAIL: 1" <<<"${output}"
+grep -Fq "TOTAL: 2" <<<"${output}"
 
 set +e
 invalid_output="$(cd "${tmp_dir}" && TEST_JOBS=0 ./run-all-tests.sh 2>&1)"
