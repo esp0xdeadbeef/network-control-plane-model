@@ -758,6 +758,9 @@ let
       accessDns = attrsOrEmpty ((attrsOrEmpty (accessTarget.services or null)).dns or null);
       coreTarget = targets.${coreTargetName};
       coreDns = attrsOrEmpty ((attrsOrEmpty (coreTarget.services or null)).dns or null);
+      # An upstream the model actually publishes for this resolver (as opposed to a relation-derived
+      # named-core resolver) -- see the outgoingInterfaces note below.
+      declaredForwarders = listOrEmpty (service coreServiceName).forwarders or [ ];
       coreRoles = attrsOrEmpty (coreDns.roles or null);
       coreRecursion = attrsOrEmpty (coreRoles.recursion or null);
       egressPolicy = dnsEgressPolicyFor {
@@ -842,8 +845,23 @@ let
         # identity source-prefix list. Only a resolver that owns no modeled exit
         # binds through its modeled resolver path (its non-loopback service
         # identity).
+        # A RESOLVER WITH A DECLARED UPSTREAM MUST BE ABLE TO REACH IT.
+        #
+        # Pinning the source to the resolved egress interface is right when the upstream is reached
+        # through that egress, but a resolver given a plain forwarder sends that query wherever the
+        # ROUTE goes -- and a source pin can make the route unusable. Measured on the cobalt HAT
+        # after the forward zone finally rendered:
+        #
+        #   core$ cat /run/unbound/outgoing-interfaces.conf   -> outgoing-interface: 10.1.0.16
+        #   core$ ip route get 10.0.2.3   -> via 192.0.2.1 dev wan src 192.0.2.102
+        #   tcpdump on wan / any: the forwarded query never leaves the core; the client times out
+        #
+        # No packets on the wire, no firewall drop: unbound cannot emit from a source that has no
+        # route to the destination. With a declared forwarder the kernel picks the source by route.
         outgoingInterfaces =
-          if uplinks != [ ] then
+          if declaredForwarders != [ ] then
+            [ ]
+          else if uplinks != [ ] then
             [ ]
           else if builtins.isAttrs (egressPolicy.policy or null) then
             lib.optional
@@ -866,7 +884,9 @@ let
         roles = coreRoles // {
           recursion = coreRecursion // {
             outgoingInterfaces =
-              if uplinks != [ ] then
+              if declaredForwarders != [ ] then
+                [ ]
+              else if uplinks != [ ] then
                 [ ]
               else if builtins.isAttrs (egressPolicy.policy or null) then
                 lib.optional
