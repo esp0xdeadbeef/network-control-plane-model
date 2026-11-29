@@ -799,13 +799,17 @@ let
           advertised = builtins.filter (addr: addr != "127.0.0.1" && addr != "::1") listeners;
         in
         if advertised != [ ] then advertised else serviceIdentitySources;
+      # Same rule as `outgoingInterfaces` below: a PLAIN forwarder leaves the source to the route
+      # (its upstream may be reached over another exit), while a modelled named-core resolver keeps
+      # the identity pin. This is the copy the renderer prefers
+      # (`dns-services/facts.nix`: roleOutgoingInterfaces wins), so patching only the other one left
+      # the HAT's resolver sending from its fabric address -- measured: outgoing-interface 10.1.0.16
+      # while 10.0.2.3 is routed via wan as 192.0.2.102, so the query never left the box.
       recursionOutgoingInterfaces =
         if listOrEmpty (recursionRole.outgoingInterfaces or null) != [ ] then
           listOrEmpty (recursionRole.outgoingInterfaces or null)
         else if listOrEmpty (existingDns.outgoingInterfaces or null) != [ ] then
           listOrEmpty (existingDns.outgoingInterfaces or null)
-        else if safeForwarders != [ ] then
-          builtins.filter (addr: addr != "127.0.0.1" && addr != "::1") listeners
         else if upstreamResolvers != [ ] then
           resolverIdentitySources
         else
