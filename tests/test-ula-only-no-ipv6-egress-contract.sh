@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# GAMP-ID: RTM-GUARD-CPM-ULA-ONLY-NO-IPV6-EGRESS-CONTRACT-001
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 

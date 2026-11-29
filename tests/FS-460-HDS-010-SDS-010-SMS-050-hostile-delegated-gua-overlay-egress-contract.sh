@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# GAMP-ID: RTM-GUARD-CPM-FS-460-HDS-010-SDS-010-SMS-050-HOSTILE-DELEGATED-GUA-OVERLAY-EGRESS-CONTRACT-001
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# GAMP-ID: RTM-GUARD-CPM-DNS-KILLSWITCH-POLICY-MATRIX-001
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 

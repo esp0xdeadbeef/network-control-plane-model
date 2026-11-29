@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# GAMP-ID: RTM-GUARD-CPM-CANONICAL-COLLECTIONS-ARE-PROVIDER-NEUTRAL-001
 # GAMP-SCOPE: contract test; canonical collections vs the names the fleet publishes
 #
 # CANONICAL COLLECTIONS ARE PROVIDER-NEUTRAL, AND THE COLLECTIONS AGREE WITH EACH

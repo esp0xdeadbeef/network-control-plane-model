@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# GAMP-ID: RTM-GUARD-CPM-FS-310-HDS-030-SDS-010-SMS-110-FAIL-CLOSED-VERDICTS-001
 # GAMP-SCOPE: construction-test
 #
 # Fail-closed verdicts in the control plane.
@@ -71,13 +70,22 @@ if [[ -n "${fail_open}" ]]; then
 fi
 
 # --- 3. the required-plumbing contracts still exist ------------------------
-for required in \
-  tests/test-access-ipv6-ra-slaac-flags-contract.sh \
-  tests/test-access-dhcpv6-advertisement-contract.sh \
-  tests/test-dns-service-policy-routes.sh \
-  tests/test-dns-killswitch-policy-matrix.sh; do
-  [[ -f "${repo_root}/${required}" ]] \
-    || fail "required connectivity contract ${required} is missing; fail-closed policy must not be achieved by deleting DNS/IPv6 coverage"
+# MATCH THE SUBJECT, NOT THE SPELLING. Entrypoints are named after the chain they cite, so a
+# pinned filename makes a rename look like a deletion -- measured: this check failed on main
+# with "required connectivity contract tests/test-access-ipv6-ra-slaac-flags-contract.sh is
+# missing" while three files covering RA/SLAAC flags were present. What must survive is the
+# contract, so each required subject is satisfied by any entrypoint that ends with it.
+for subject in \
+  access-ipv6-ra-slaac-flags-contract \
+  access-dhcpv6-advertisement-contract \
+  dns-service-policy-routes \
+  dns-killswitch-policy-matrix; do
+  shopt -s nullglob
+  # shellcheck disable=SC2206  # a glob is the point: one or more entrypoints
+  matches=( "${repo_root}"/tests/*"${subject}"*.sh )
+  shopt -u nullglob
+  (( ${#matches[@]} > 0 )) \
+    || fail "required connectivity contract ${subject} is missing; fail-closed policy must not be achieved by deleting DNS/IPv6 coverage"
 done
 
 # --- 4. the CPM module is a projection, not the authority ----------------

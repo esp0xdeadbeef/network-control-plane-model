@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# GAMP-ID: RTM-GUARD-CPM-FS-230-HDS-010-SDS-010-SMS-040-ACCESS-IPV6-RA-SLAAC-FLAGS-CONTRACT-001
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 
