@@ -28,6 +28,41 @@ let
   # the model, not from a renderer's reading of interface topology. Published on
   # every target here, so no target can render without them.
   addPolicyRoutingFacts = import ./policy-routing-facts.nix { inherit lib; };
+  # A CORE RESOLVER WITH A PLAIN FORWARDER IS NOT SOURCE-PINNED.
+  #
+  # The pin (`outgoingInterfaces`) is the node's modelled resolver identity -- right when the upstream
+  # is a named-core resolver on that fabric, wrong when it is a plain address reached over another exit.
+  # Measured on the cobalt HAT: core sent DNS from 10.1.0.16 while 10.0.2.3 routes via wan as
+  # 192.0.2.102, so the query never left the box and every tenant lookup timed out.
+  #
+  # Applied HERE, on the finished target, because `outgoingInterfaces` has several writers and the
+  # role is only reliable at this level (the same rule inside dns-contracts did not reach the record
+  # the canonical projection publishes).
+  stripCoreSourcePin =
+    role: target:
+    let
+      services = common.attrsOrEmpty (target.services or null);
+      targetDns = common.attrsOrEmpty (services.dns or null);
+      roles = common.attrsOrEmpty (targetDns.roles or null);
+      recursionRole = common.attrsOrEmpty (roles.recursion or null);
+      plain =
+        role == "core"
+        && common.listOrEmpty (targetDns.forwarders or null) != [ ]
+        && common.listOrEmpty (targetDns.upstreamResolvers or null) == [ ];
+    in
+    if !plain then
+      target
+    else
+      target
+      // {
+        services = services // {
+          dns = targetDns
+            // {
+              outgoingInterfaces = [ ];
+              roles = roles // { recursion = recursionRole // { outgoingInterfaces = [ ]; }; };
+            };
+        };
+      };
 in
 { accessAdvertisements
 , firewallIntent
@@ -70,7 +105,11 @@ builtins.listToAttrs (
     {
       name = targetName;
       value = addPolicyRoutingFacts (
-        addStateContracts targetName (addDnsContracts (normalizedRuntimeTargets.${targetName} // intentAttrs // advertisementAttrs))
+        addStateContracts targetName (
+          stripCoreSourcePin
+            (normalizedRuntimeTargets.${targetName}.role or null)
+            (addDnsContracts (normalizedRuntimeTargets.${targetName} // intentAttrs // advertisementAttrs))
+        )
       );
     })
     (sortedNames normalizedRuntimeTargets)
