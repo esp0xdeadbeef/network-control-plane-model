@@ -829,11 +829,18 @@ let
           forwarders = safeForwarders;
           upstreamResolvers = upstreamResolvers;
           allowedUpstreamClasses = allowedUpstreamClasses;
+          # A RESOLVER'S SOURCE FOLLOWS THE UPSTREAM IT CAN ACTUALLY REACH.
+          #
+          # `resolverIdentitySources` pins the source to this node's modelled resolver identity (its
+          # fabric address). That is right when the upstream is a MODELLED named-core resolver living
+          # on that fabric -- and wrong for a plain forwarder reached over another exit: measured on
+          # the cobalt HAT, the resolver sent from 10.1.0.16 while its upstream 10.0.2.3 is only
+          # reachable via `wan` (src 192.0.2.102), so the query never left the box, the single worker
+          # stalled, and every later query timed out. `safeForwarders` (a plain list) therefore leaves
+          # the source to the route; only a named-core resolver keeps the identity pin.
           outgoingInterfaces =
             if listOrEmpty (existingDns.outgoingInterfaces or null) != [ ] then
               listOrEmpty (existingDns.outgoingInterfaces or null)
-            else if safeForwarders != [ ] then
-              resolverIdentitySources
             else if upstreamResolvers != [ ] then
               resolverIdentitySources
             else
