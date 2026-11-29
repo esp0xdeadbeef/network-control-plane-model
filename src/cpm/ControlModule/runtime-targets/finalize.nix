@@ -104,11 +104,12 @@ builtins.listToAttrs (
     in
     {
       name = targetName;
-      value = addPolicyRoutingFacts (
-        addStateContracts targetName (
-          stripCoreSourcePin
-            (normalizedRuntimeTargets.${targetName}.role or null)
-            (addDnsContracts (normalizedRuntimeTargets.${targetName} // intentAttrs // advertisementAttrs))
+      # OUTERMOST on purpose: `addStateContracts` re-merges `services.dns` after the DNS contracts
+      # run, so a rule applied inside the chain is overwritten (measured -- the probe still showed the
+      # pin after moving it one level in).
+      value = stripCoreSourcePin (normalizedRuntimeTargets.${targetName}.role or null) (
+        addPolicyRoutingFacts (
+          addStateContracts targetName (addDnsContracts (normalizedRuntimeTargets.${targetName} // intentAttrs // advertisementAttrs))
         )
       );
     })
