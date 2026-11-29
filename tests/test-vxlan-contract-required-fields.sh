@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: RTM-GUARD-CPM-VXLAN-CONTRACT-REQUIRED-FIELDS-001
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 

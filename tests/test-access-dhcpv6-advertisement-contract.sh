@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: RTM-GUARD-CPM-ACCESS-DHCPV6-ADVERTISEMENT-CONTRACT-001
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 

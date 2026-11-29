@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: RTM-GUARD-CPM-FS-720-HDS-020-SDS-010-SMS-010-ENDPOINT-INVENTORY-PAYLOAD-ENDPOINT-REFERENCE-001
 # GAMP-SCOPE: layer test; a runtime endpoint reference is not a resolved address
 #
 # A VPS WITH A DOMAIN NAME IS NOT A /32.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: RTM-GUARD-CPM-FS-180-HDS-010-SDS-010-SMS-010-NO-PRIVATE-MIRROR-REFERENCE-001
 # GAMP-SCOPE: repository hygiene; no private-repository names in public trees
 #
 # A private repository's name must not appear in any public repository, in code,

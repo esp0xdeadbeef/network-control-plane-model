@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: RTM-GUARD-CPM-FS-310-HDS-040-SDS-010-SMS-150-PLATFORM-ABSTENTION-AND-PROVENANCE-CASES-OVERLAY-PROVENANCE-001
 # GAMP-SCOPE: contract test; overlay provider material has one source of truth
 #
 # SPECIFICATION REQUIRED: a GAMP row must state the provenance rule for overlay

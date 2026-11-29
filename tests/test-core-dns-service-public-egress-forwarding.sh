@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# GAMP-ID: RTM-GUARD-CPM-CORE-DNS-SERVICE-PUBLIC-EGRESS-FORWARDING-001
 # GAMP-SCOPE: software-module-test
 set -euo pipefail
 
