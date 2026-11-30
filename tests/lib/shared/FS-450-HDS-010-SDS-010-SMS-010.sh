@@ -16,7 +16,10 @@ run_case() {
   bash "${script_path}"
 }
 
-run_case "SMS-010" "${repo_root}/tests/test-public-overlay-service-binding.sh"
+# The row is live; the reference was stale. The case is now the FS-230 trace file, which
+# is what exit 127 was: "No such file or directory", reported as "exited 127 without a
+# PASS/FAIL line".
+run_case "SMS-010" "${repo_root}/tests/FS-230-HDS-010-SDS-010-SMS-060-public-overlay-service-binding.sh"
 run_case "SMS-010/SMS-030" "${repo_root}/tests/FS-190-HDS-010-SDS-010-SMS-010.sh"
 run_case "SMS-010/SMS-030" "${repo_root}/tests/lib/FS-060-HDS-010-SDS-010-SMS-010/test-service-provider-endpoints.sh"
 run_case "SMS-020" "${repo_root}/tests/lib/FS-400-HDS-010-SDS-010-SMS-030/test-routed-public-ipv6-contract.sh"
