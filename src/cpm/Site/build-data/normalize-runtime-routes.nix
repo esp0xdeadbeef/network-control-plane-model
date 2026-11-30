@@ -147,7 +147,7 @@ let
   # into the policy lane's route list. The record then named the policy lane while
   # carrying the core lane's `via`, which no kernel will install on that link:
   #
-  #   interface = p2p-policy-upstream-selector--access-access-clients--uplink-wan
+  #   interface = <the policy lane for the access-clients access, wan uplink>
   #   gateway   = 10.10.0.22          (the core lane's peer, two hops away)
   #   GatewayOnLink = false
   #
@@ -692,7 +692,8 @@ let
       # `upstreamSelectorPolicyDefaultComplements`.
       #
       # Measured on the lab-sigma example (s-router-overlay-dns-lane-policy),
-      # site-a: the lane `...-access-streaming--uplink-isp-a` had 0 defaults on
+      # site-a: the lane for the streaming access and its isp-a uplink had 0
+  # defaults on
       # the selector while its policy counterpart 10.10.0.50/31 had 1, so the
       # lane's table never received the streaming default and
       # `FS-540-HDS-010-SDS-010-SMS-045` reported "site-a policy uplink lanes
