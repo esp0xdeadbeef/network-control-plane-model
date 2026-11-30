@@ -3,6 +3,120 @@
 let
   inherit (common) attrsOrEmpty listOrEmpty mergeRoutes;
 
+  # FS-315-HDS-010-SDS-010-SMS-010: COLLAPSE EXACT DUPLICATES, KEEP THE UNION.
+  #
+  # The spec says it twice, in both directions:
+  #
+  #   "Collapse exact duplicates to one route while retaining the stable union of
+  #    provenance and modeled relation identities."
+  #   failure conditions: "Exact duplicates remain as multiple route records" and
+  #   "Two allow tuples that differ only in traffic class, protocol, port or
+  #    service, or selected exit are collapsed into one selection key" (they must
+  #    NOT be collapsed when they differ in those).
+  #
+  # `site-dns-mgmt` is selected as a destination by three relations
+  # (`allow-sitea-tenants-to-mgmt-dns`, `allow-sitea-streaming-to-mgmt-dns`,
+  # `allow-east-west-to-sitea-mgmt-dns`). Each rule produced its own copy of the
+  # same endpoint record, and because the emission is per rule the result was
+  # three identical routes -- same dst, same next hop, same lane, same kind,
+  # same policy flag, same service -- differing only in `relationId`. The
+  # inventory sweep reported that as eight route-duplicate violations, and the
+  # renderers then dropped two of them themselves, keying on (family, table, dst).
+  #
+  # The selection key is FS-315's: everything that makes the route a different
+  # route. Relation identity is provenance, not part of the key, so it is UNIONED
+  # into the surviving record as `relationIds` (the shape
+  # `implementation/lib/routing/downstream-selector-defaults.nix` already uses in
+  # the forwarding model). Records that differ in destination, next hop, lane,
+  # policy flag, kind or service are distinct selection keys and both survive.
+  routeSelectionKey =
+    family: route:
+    let
+      viaField = if family == 4 then "via4" else "via6";
+      lane = attrsOrEmpty (route.lane or null);
+      intent = attrsOrEmpty (route.intent or null);
+    in
+    builtins.toJSON [
+      (route.dst or "")
+      (route.${viaField} or "")
+      (lane.access or "")
+      (lane.uplink or "")
+      (if (route.policyOnly or false) then "1" else "0")
+      (intent.kind or "")
+      (intent.source or "")
+      (intent.service or "")
+    ];
+  relationIdOf =
+    route:
+    let
+      id = route.relationId or null;
+    in
+    if builtins.isString id && id != "" then [ id ] else [ ];
+  collapseExactDuplicates =
+    family: routes:
+    let
+      step =
+        state: route:
+        let
+          key = routeSelectionKey family route;
+          ids = relationIdOf route;
+        in
+        if builtins.hasAttr key state.byKey then
+          state
+          // {
+            byKey = state.byKey // {
+              ${key} = (state.byKey.${key}).ids;
+            };
+            idsOf = state.idsOf // {
+              ${key} = lib.unique ((state.idsOf.${key} or [ ]) ++ ids);
+            };
+          }
+        else
+          {
+            byKey = state.byKey // {
+              ${key} = true;
+            };
+            order = state.order ++ [ key ];
+            firstOf = state.firstOf // {
+              ${key} = route;
+            };
+            idsOf = state.idsOf // {
+              ${key} = ids;
+            };
+          };
+      final = builtins.foldl' step {
+        byKey = { };
+        order = [ ];
+        firstOf = { };
+        idsOf = { };
+      } routes;
+    in
+    builtins.map
+      (key:
+      let
+        route = final.firstOf.${key};
+        ids = lib.unique (final.idsOf.${key} or [ ]);
+      in
+      if builtins.length ids == 0 then
+        route
+      else
+        route
+        // {
+          relationIds = ids;
+        }
+        // (
+          if builtins.isString (route.relationId or null) then
+            { }
+          else
+            { relationId = builtins.head ids; }
+        ))
+      final.order;
+  collapseRouteSet =
+    merged: {
+      ipv4 = collapseExactDuplicates 4 (listOrEmpty (merged.ipv4 or [ ]));
+      ipv6 = collapseExactDuplicates 6 (listOrEmpty (merged.ipv6 or [ ]));
+    };
+
   routeIntent = route: attrsOrEmpty (route.intent or null);
   viaFieldFor = family: if family == 4 then "via4" else "via6";
   addrFieldFor = family: if family == 4 then "addr4" else "addr6";
@@ -312,7 +426,7 @@ let
                 extraRoutes = tagIngressRoutes targetIsPolicy fromIface (routesFromInterface toIface);
                 previous = attrsOrEmpty (acc.${toIfName} or null);
               in
-              acc // { ${toIfName} = mergeRoutes previous extraRoutes; })
+              acc // { ${toIfName} = collapseRouteSet (mergeRoutes previous extraRoutes); })
           { }
           (dnsRules (forwarding.rules or [ ]));
       endpointExtraByIf =
@@ -501,7 +615,7 @@ let
             if !(builtins.hasAttr ifName allExtraByIf) then
               iface
             else
-              iface // { routes = mergeRoutes (attrsOrEmpty (iface.routes or null)) allExtraByIf.${ifName}; })
+              iface // { routes = collapseRouteSet (mergeRoutes (attrsOrEmpty (iface.routes or null)) allExtraByIf.${ifName}); })
           interfaces;
     in
     if interfaces == { } || allExtraByIf == { } then
