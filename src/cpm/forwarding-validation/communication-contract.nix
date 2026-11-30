@@ -81,6 +81,14 @@ in
               builtins.isAttrs publicIngressAuthority && publicIngressAuthority ? returnBehavior;
             nested = if nestedPresent then publicIngressAuthority.returnBehavior else null;
             validReturnBehavior = value: isNonEmptyString value;
+            # FS-180-HDS-010-SDS-010-SMS-010 module failure condition: "Required
+            # tuple field is absent." A relation that names no action at all is
+            # an incomplete tuple, not an explicit deny, so it is not exempt
+            # from this check. Only an action the verdict mapping *explicitly*
+            # reads as non-permissive ("deny", "reject", a misspelling) is an
+            # allow-tuple question at all -- and the verdict mapping still
+            # drops it, so skipping it here grants nothing.
+            explicitlyDeclared = builtins.isAttrs relation && relation ? action;
             # FS-180-HDS-010-SDS-010-SMS-040 Negative case 3: recognized
             # return-behavior vocabulary. Unrecognized values (e.g.
             # "asymmetric", "hairpin", "unknown") are rejected with a
@@ -93,7 +101,7 @@ in
             failUnrecognized = position: value:
               failForwarding relationPath "FS-180-HDS-010-SDS-010-SMS-040: allow relation '${relationId}' has an unrecognized ${position} returnBehavior '${value}'; recognized values: ${builtins.concatStringsSep ", " recognizedReturnBehaviors}";
           in
-          if !(verdicts.relationPermits relation) then
+          if explicitlyDeclared && !(verdicts.relationPermits relation) then
             true
           else if topLevelPresent && !validReturnBehavior topLevel then
             fail "has an invalid top-level returnBehavior"
