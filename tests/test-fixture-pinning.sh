@@ -55,9 +55,13 @@ done
 # P2: no case reads a path into the `nixos` consumer repository. That repository
 # consumes these ones; a fixture read from it inverts the layering and cannot be
 # satisfied on a runner that does not check it out.
-# The checker itself names the pattern, so exclude it from its own scan.
+# The checker itself names the pattern, so exclude it from its own scan. It ships
+# under two names -- `test-fixture-pinning.sh` and the trace-bound
+# `FS-380-HDS-020-SDS-010-SMS-090-SMT-CPM-FIXTURE-PINNING-001.sh` -- and the
+# second copy was not exempt, so the guard failed on its own prose.
 nixos_refs="$(grep -rl 'nixos/prod-network' "${repo_root}/tests" 2>/dev/null \
-  | grep -v 'test-fixture-pinning.sh$' || true)"
+  | grep -v 'test-fixture-pinning\.sh$' \
+  | grep -v 'FS-380-HDS-020-SDS-010-SMS-090-SMT-CPM-FIXTURE-PINNING-001\.sh$' || true)"
 if [[ -n "${nixos_refs}" ]]; then
   echo "FAIL fixture-pinning: P2 tests read fixtures from the nixos consumer repository:" >&2
   printf '  %s\n' ${nixos_refs} >&2
@@ -66,7 +70,8 @@ fi
 
 # P2: and no test tells a reader to point at it via the retired NIXOS_SRC knob.
 nixos_env="$(grep -rn 'NIXOS_SRC' "${repo_root}/tests" 2>/dev/null \
-  | grep -v 'test-fixture-pinning.sh:' || true)"
+  | grep -v 'test-fixture-pinning\.sh:' \
+  | grep -v 'FS-380-HDS-020-SDS-010-SMS-090-SMT-CPM-FIXTURE-PINNING-001\.sh:' || true)"
 if [[ -n "${nixos_env}" ]]; then
   echo "FAIL fixture-pinning: P2 NIXOS_SRC still appears under tests/:" >&2
   printf '  %s\n' ${nixos_env} >&2
