@@ -360,16 +360,30 @@ let
               (route: !dropWrongRuntimeOriginComplement route)
               (complementSourceRoutes true base6);
           ifaceLane = (attrsOrEmpty (iface.backingRef or null)).lane or null;
-          taggedPostInitial4 =
-            if ifaceLane != null then
-              builtins.map (route: route // { lane = ifaceLane; }) postInitial4
+          # FS-540-HDS-010-SDS-010-SMS-045: A CROSS-LANE COMPLEMENT KEEPS ITS OWN LANE.
+          #
+          # This stamps the host interface's lane onto every route on the
+          # interface, which is right for routes that belong to this interface.
+          # It is wrong for a complement that was built FOR another lane: on an
+          # upstream selector the exit lane's default is produced on the CORE
+          # interface and relabelled with the lane it serves
+          # (`upstreamSelectorPolicyDefaultComplements` sets
+          # `lane = interfaceLane policyIface`). Overwriting that with the core
+          # lane dropped `lane.access`, so the lane never matched a default in
+          # `policyTableComplements` and its table came out empty.
+          #
+          # A route that already names an access belongs to that access's lane,
+          # so it is left alone. A route with no access (the core lane's own
+          # records) is still stamped, which is what this did before.
+          retag = route:
+            if ifaceLane == null then
+              route
+            else if ((attrsOrEmpty (route.lane or null)).access or "") != "" then
+              route
             else
-              postInitial4;
-          taggedPostInitial6 =
-            if ifaceLane != null then
-              builtins.map (route: route // { lane = ifaceLane; }) postInitial6
-            else
-              postInitial6;
+              route // { lane = ifaceLane; };
+          taggedPostInitial4 = builtins.map retag postInitial4;
+          taggedPostInitial6 = builtins.map retag postInitial6;
           extra4 =
             builtins.filter
               (route: !dropWrongRuntimeOriginComplement route)
@@ -665,16 +679,49 @@ let
                   }
             )
             interfaces;
-      policyDefaults4 =
+      # FS-540-HDS-010-SDS-010-SMS-045: ON AN UPSTREAM SELECTOR THE LANE'S
+      # DEFAULT ARRIVES VIA THE CORE-SIDE COMPLEMENT, SO IT MUST COUNT AS ONE.
+      #
+      # `policyTableComplements` copies an internal-reachability route into the
+      # default that shares its lane (`matching` filters on `lane.access`). The
+      # defaults it looks at came from `classifiedInterfaces`, which is this
+      # target's own interface list -- and on an upstream selector an exit lane
+      # carries no default of its own by design (4d8ac48: pointing it at its own
+      # peer would route back to the policy node). Its default lives on the core
+      # interface it came from, attached further down by
+      # `upstreamSelectorPolicyDefaultComplements`.
+      #
+      # Measured on the lab-sigma example (s-router-overlay-dns-lane-policy),
+      # site-a: the lane `...-access-streaming--uplink-isp-a` had 0 defaults on
+      # the selector while its policy counterpart 10.10.0.50/31 had 1, so the
+      # lane's table never received the streaming default and
+      # `FS-540-HDS-010-SDS-010-SMS-045` reported "site-a policy uplink lanes
+      # must carry IPv4 and IPv6 defaults". Every other lane either already had
+      # a default of its own or a sibling that supplied one, which is why only
+      # the streaming lane was red.
+      #
+      # Nothing is invented: the complements are the same records
+      # `upstreamSelectorPolicyDefaultComplements` produces, carrying their own
+      # modeled lane, and they are only consulted to recognise a lane default.
+      policyDefaultsFor =
+        family:
+        let
+          own = policyDefaultRoutes { inherit isPolicyDefault; } family classifiedInterfaces;
+          coreComplements = builtins.concatLists (
+            builtins.map
+              (iface: upstreamSelectorPolicyDefaultComplements family targetRole iface classifiedInterfaces)
+              (builtins.attrValues classifiedInterfaces)
+          );
+        in
         if builtins.hasAttr targetRole rolesWithPolicyDefaults then
-          policyDefaultRoutes { inherit isPolicyDefault; } 4 classifiedInterfaces
+          if targetRole == "upstream-selector" then
+            own ++ builtins.filter (route: isPolicyDefault family route) coreComplements
+          else
+            own
         else
           [ ];
-      policyDefaults6 =
-        if builtins.hasAttr targetRole rolesWithPolicyDefaults then
-          policyDefaultRoutes { inherit isPolicyDefault; } 6 classifiedInterfaces
-        else
-          [ ];
+      policyDefaults4 = policyDefaultsFor 4;
+      policyDefaults6 = policyDefaultsFor 6;
       normalizedInterfaces = builtins.mapAttrs
         (
           _ifName: iface:
