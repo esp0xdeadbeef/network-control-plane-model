@@ -189,6 +189,26 @@ let
             !builtins.isAttrs route
             || (route.dst or null) != defaultDst family
             || ((route.via4 or null) == null && (route.via6 or null) == null)
+            # THE COMPLEMENT BELONGS TO THE ACCESS THAT OWNS THE CORE DEFAULT.
+            #
+            # This cross-multiplied every default on the core interface with
+            # every policy lane sharing its uplink, without asking whether the
+            # core default was that access's. A lane exists because the access
+            # selected that exit, so a lane whose access has no default there is
+            # a lane the access did not select. Measured on the
+            # s-router-overlay-dns-lane-policy example: `dmz` selects nothing
+            # (`selections dmz = []`) yet a dmz policy lane exists on isp-a, so
+            # `s-router-access-dmz` appeared among the complemented lanes on
+            # core-isp-a, and
+            #
+            #   FS-540-HDS-010-SDS-010-SMS-045 example-overlay-upstream-policy-
+            #   defaults-preserved
+            #
+            # failed its first assertion, which requires the complemented lane
+            # set to equal the modelled selection. The core default names its
+            # access in `lane.access`; the complement is only made for that one.
+            || ((attrsOrEmpty (route.lane or null)).access or null)
+              != (interfaceLane policyIface).access or null
           then
             null
           else
