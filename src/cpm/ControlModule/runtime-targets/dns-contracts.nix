@@ -726,7 +726,18 @@ let
           derivedUpstreamResolvers;
       derivedForwarders = listenerPolicyForwarders;
       forwarders =
-        if upstreamResolvers != [ ] then
+        # AN EXPLICITLY DECLARED FORWARDER SURVIVES A DERIVED RESOLVER LIST.
+        #
+        # This cleared the list whenever ANY upstream resolver was visible, including
+        # ones derived from the listener policy. On the cobalt HAT the core declares
+        # forwarders = [ "10.0.2.3" ] and no explicit resolver, the derived list was
+        # non-empty here, the forwarders were dropped -- and by publication the
+        # resolver list was gone too, leaving
+        #   forwarders = [ ], upstreamResolvers = <absent>, recursionMode = "forwarding"
+        # which the renderer refuses (DNS_RENDERER_CONTRACT_DIVERGENCE), aborting the
+        # whole cobalt render. Clearing is only correct when the model actually
+        # declared an upstream: that is the case where recursion really moves.
+        if existingUpstreamResolvers != [ ] then
           [ ]
         else if existingForwarders != [ ] then
           existingForwarders

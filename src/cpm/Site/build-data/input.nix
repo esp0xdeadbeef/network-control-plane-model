@@ -115,7 +115,36 @@ let
           map (svc: { name = toString (svc.name or "<missing>"); value = svc; }) svcs
         );
     in
-    recursiveServices // commServices;
+    # MERGE, DO NOT REPLACE: the contract entry is a SUMMARY, the dns declaration is
+    # the RESOLVER.
+    #
+    # `recursiveServices // commServices` let a `communicationContract.services`
+    # entry with the same name override the recursive DNS declaration. Those entries
+    # carry only name/providers/trafficType, so `coreDnsService.forwarders`
+    # (nixos/prod-network/testing/intent.nix: "forwarders = [ 10.0.2.3 ]", the one
+    # source the emulated ISP can answer) was silently dropped:
+    #   published core dns = forwarders [], upstreamResolvers absent,
+    #                        recursionMode "forwarding"
+    # and the renderer refuses a forwarding resolver with no source
+    # (DNS_RENDERER_CONTRACT_DIVERGENCE), aborting the whole cobalt render.
+    # The resolver declaration wins on a name collision; the summary still provides
+    # the provider binding it knows about.
+    let
+      names = builtins.attrNames (
+        builtins.listToAttrs (
+          map (name: { inherit name; value = true; })
+            (builtins.attrNames recursiveServices ++ builtins.attrNames commServices)
+        )
+      );
+    in
+    builtins.listToAttrs (
+      map
+        (name: {
+          inherit name;
+          value = (commServices.${name} or { }) // (recursiveServices.${name} or { });
+        })
+        names
+    );
 
   allowedRelations =
     if communicationContract != null && builtins.isList (communicationContract.relations or null) then
