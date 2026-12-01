@@ -810,7 +810,9 @@ let
       target
       // {
         effectiveRuntimeRealization = effective // {
-          interfaces = addPolicyRoutingAllocations target (appendPostInitialComplements target interfaces);
+          interfaces = addPolicyRoutingAllocations target (
+            projectLaneDefaults target (appendPostInitialComplements target interfaces)
+          );
         };
       }
     else
@@ -820,6 +822,78 @@ let
           interfaces = addPolicyRoutingAllocations target normalizedInterfaces;
         };
       };
+
+  # FS-315 / FS-540-045: THE SELECTOR LANE TABLE CARRIES THE LANE'S DEFAULT, BOTH
+  # FAMILIES.
+  #
+  # The egress complement is attached to the interface that owns its gateway (the
+  # core interface) and the lane table is filled from it. That projection only
+  # copied internal-reachability records, so a single-exit access whose default
+  # sat on the core interface had a lane table with no default at all, while a
+  # multi-exit access got one. Measured on the lab-sigma example: the
+  # `s-router-access-streaming` lane had 0 defaults on the upstream selector
+  # (policy 1, peer 0) while admin/client/client2/mgmt each had 2-3.
+  #
+  # This runs in the POST-complement pass, where the core-side records exist. The
+  # copy carries the lane's own access/uplink and next hop; only reason and source
+  # are relabelled, which is what marks it a policy-table entry. A family is only
+  # added when that family has no default on the lane, so no lane gains a second
+  # record for one authority (FS-315). IPv4 and IPv6 are handled separately
+  # because a lane can have one without the other.
+  projectLaneDefaults =
+    target: interfaces:
+    let
+      ifaces = attrsOrEmpty interfaces;
+      routesOf = family: iface: listOrEmpty ((attrsOrEmpty (iface.routes or null))."ipv${toString family}" or null);
+      laneOfIface = iface: attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
+      accessOf = iface: (laneOfIface iface).access or null;
+      hasDefault = family: iface: builtins.any (r: builtins.isAttrs r && (r.dst or null) == defaultDst family) (routesOf family iface);
+      donorsFor =
+        family: iface:
+        builtins.filter
+          (r:
+            builtins.isAttrs r
+            && (r.dst or null) == defaultDst family
+            && (r.policyOnly or false) == true
+            && ((attrsOrEmpty (r.lane or null)).access or null) == accessOf iface)
+          (builtins.concatMap (routesOf family) (builtins.attrValues ifaces));
+      addFamily =
+        family: iface:
+        let
+          donors = donorsFor family iface;
+        in
+        if hasDefault family iface || donors == [ ] then
+          iface
+        else
+          let
+            donor = builtins.head donors;
+            routes = attrsOrEmpty (iface.routes or null);
+            extra = donor
+              // {
+                lane = laneOfIface iface;
+                policyOnly = true;
+                reason = "policy-table-default-reachability";
+                intent = (attrsOrEmpty (donor.intent or null)) // {
+                  policyTableDefaultComplement = true;
+                  source = "policy-default-lane";
+                };
+              };
+          in
+          iface // { routes = routes // { "ipv${toString family}" = listOrEmpty (routes."ipv${toString family}" or null) ++ [ extra ]; }; };
+    in
+    if (target.role or "") != "upstream-selector" then
+      ifaces
+    else
+      builtins.mapAttrs
+        (ifName: iface:
+          let
+            lane = laneOfIface iface;
+          in
+          if (lane.kind or null) != "access-uplink" || (lane.access or null) == null then
+            iface
+          else
+            addFamily 6 (addFamily 4 iface))
+        ifaces;
 
   normalizeRuntimeTargetRoutes =
     normalizeRuntimeTargetRoutesWith { };
