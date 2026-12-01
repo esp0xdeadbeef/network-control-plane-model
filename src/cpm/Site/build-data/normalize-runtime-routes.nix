@@ -850,6 +850,10 @@ let
       # "already present" means already marked as a policy-table entry: a lane may
       # legitimately carry the compiler's default as well, and this pass exists to
       # add the policy-table view of it, not to replace it.
+      hasAnyDefault = family: iface:
+        builtins.any
+          (r: builtins.isAttrs r && (r.dst or null) == defaultDst family)
+          (routesOf family iface);
       hasMarkedDefault = family: iface:
         builtins.any
           (r:
@@ -881,8 +885,18 @@ let
         family: iface:
         let
           donors = donorsFor family iface;
+          # An upstream-selector lane wants the marked view even when the
+        # compiler's default is already there (that is what FS-380-050 reads).
+        # Every other target only gains a missing default: adding a second
+        # record where one exists is a duplicate authority, and the access-mgmt
+        # transit check fails closed on it.
+        alreadyHas =
+          if (target.role or "") == "upstream-selector" then
+            hasMarkedDefault family iface
+          else
+            hasAnyDefault family iface;
         in
-        if hasMarkedDefault family iface || donors == [ ] then
+        if alreadyHas || donors == [ ] then
           iface
         else
           let
@@ -901,19 +915,34 @@ let
           in
           iface // { routes = routes // { "ipv${toString family}" = listOrEmpty (routes."ipv${toString family}" or null) ++ [ extra ]; }; };
     in
-    if (target.role or "") != "upstream-selector" then
-      ifaces
-    else
-      builtins.mapAttrs
-        (ifName: iface:
-          let
-            lane = laneOfIface iface;
-          in
-          if (lane.kind or null) != "access-uplink" || (lane.access or null) == null then
-            iface
-          else
-            addFamily 6 (addFamily 4 iface))
-        ifaces;
+    # A LANE RECORD BELONGS TO EVERY TABLE THE LANE CONTAINS.
+    #
+    # This pass used to run only on the upstream selector and only for lanes of
+    # kind access-uplink. A lane can hold more than one interface -- the cobalt
+    # access-clients lane holds the access-edge p2p (table 1002) and the tenant
+    # bridge (table 1001) -- and each interface carries its own policy table,
+    # which is what the rendered ip rules select (`from 10.2.30.0/24 iif
+    # access-clients lookup 1001`). Projecting the lane default onto one of them
+    # left the tenant table without a default:
+    #
+    #   table 1002: default via 10.1.0.1     (access-edge only)
+    #   table 1001: tenant prefix, no default -> ip route get 1.1.1.1 = Network
+    #               is unreachable, client-side HAT fails dns/https/ipv6-default
+    #
+    # The donor is still a modelled default of the same lane, so no interface
+    # invents a next hop; only reason/source are relabelled, and a family is
+    # only added when that interface has no marked default of it (no second
+    # record for one authority, FS-315).
+    builtins.mapAttrs
+      (ifName: iface:
+        let
+          lane = laneOfIface iface;
+        in
+        if (lane.access or null) == null then
+          iface
+        else
+          addFamily 6 (addFamily 4 iface))
+      ifaces;
 
   normalizeRuntimeTargetRoutes =
     normalizeRuntimeTargetRoutesWith { };
