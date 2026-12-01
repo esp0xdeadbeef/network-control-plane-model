@@ -346,6 +346,58 @@ else if role == "policy" then
   )
 else if role == "core" then
   let
+    # TENANT EGRESS ACCEPTED AT THE CORE.
+    #
+    # The core forward policy is drop and its only WAN-facing accepts were the DNS-service
+    # ones. A tenant reaching the core on the upstream-selector transit was therefore
+    # dropped one hop before the NAT that would have made it work: measured on the cobalt
+    # HAT, ping 1.1.1.1 from the tenant client is 100% loss while tang resolves.
+    #
+    # The prefixes come from the model: tenantPrefixOwners entries carry
+    # { netName = <the relation from service>; owner = <lane> }, so a relation whose `to`
+    # is external authorizes exactly its own network prefixes here.
+    tenantPublicEgressRules =
+      let
+        verdicts = import ../ControlModule/lib/verdicts.nix;
+        egressRelations = builtins.filter
+          (relation:
+            (attrsOrEmpty (relation.to or null)).kind or null == "external"
+            && verdicts.relationPermits relation)
+          (listOrEmpty siteRelations);
+        namesFor = relation:
+          let from = attrsOrEmpty (relation.from or null);
+          in lib.optional (builtins.isString (from.name or null)) from.name;
+        tenantNames = builtins.concatMap namesFor egressRelations;
+        sources = builtins.filter
+          (value:
+            builtins.isAttrs value
+            && builtins.elem (value.netName or null) tenantNames
+            && builtins.isString (value.dst or null)
+            && builtins.isInt (value.family or null))
+          (builtins.attrValues tenantPrefixOwners);
+      in
+      builtins.concatLists (
+        map
+          (transitIface:
+            builtins.concatLists (
+              map
+                (uplinkIface:
+                  map
+                    (source: {
+                      action = "accept";
+                      intent = { kind = "tenant-public-egress"; source = "communicationContract.relations"; };
+                      trafficType = "any";
+                      matches = [ ];
+                      fromInterface = transitIface.runtimeIfName;
+                      toInterface = uplinkIface.runtimeIfName;
+                      sourcePrefixes = [ { inherit (source) family; prefix = source.dst; } ];
+                      comment = "allow-tenant-public-egress";
+                      applyTcpMssClamp = false;
+                    })
+                    sources)
+                uplinkInterfaces))
+          transitInterfaces);
+
     coreRules = buildCoreRules {
       inherit
         tenantPrefixOwners
@@ -362,7 +414,7 @@ else if role == "core" then
     uplinkInterfaces = map (iface: iface.runtimeIfName) uplinkInterfaces;
     wanInterfaces = map (iface: iface.runtimeIfName) wanInterfaces;
     lanInterfaces = map (iface: iface.runtimeIfName) lanInterfaces;
-    rules = coreRules.rules ++ bgpControlPlaneRules;
+    rules = coreRules.rules ++ tenantPublicEgressRules ++ bgpControlPlaneRules;
     # FS-270-HDS-010-SDS-010-SMS-010: fail-closed core-transit admission
     # record — denied surfaces are reported, never silently forwarded.
     transitAdmission = coreRules.transitAdmission;
