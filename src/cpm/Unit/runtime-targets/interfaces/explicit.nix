@@ -271,7 +271,8 @@ let
     # `runtimeIfName`; the device that actually carries it is the provider's, and
     # the two differ (measured: model `overlay-garnet`, nebula tun `nebula-garnet`).
     # Both are published so the renderer can bind the second to the first instead
-    # of waiting for a name no daemon creates.
+    # of waiting for a name no daemon creates. The device is declared per node in
+    # the overlay ledger; absent, the modelled name is kept -- never a new device.
     // (if sourceKind == "overlay" && isNonEmptyString overlayRuntimeIfName then { providerDevice = overlayRuntimeIfName; } else { })
     // (if sourceKind == "wan" then { upstream = requireString "${ifacePath}.upstream" (ifaceAttrs.upstream or null); } else { })
     // (if sourceKind == "wan" && builtins.isAttrs (ifaceAttrs.wan or null) then { wan = ifaceAttrs.wan; } else { })

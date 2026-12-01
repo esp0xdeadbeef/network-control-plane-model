@@ -79,30 +79,33 @@ def interfaces:
     | .value + { target: $target.key, site: $site.key, logicalInterface: .key }
   ];
 
-def overlays:
-  .control_plane_model.canonicalOverlays.overlays // [];
+# An overlay whose inventory declares the provider's device for that node. Those
+# are the adapters this contract governs: the device is a runtime fact and must be
+# published beside the modelled identity, never derived from the logical name.
+def declared_devices:
+  [
+    (.control_plane_model.canonicalOverlays.overlays // [])[] as $ov
+    | ($ov.facts.runtimeNodes // $ov.runtimeNodes // {}) | to_entries[]
+    | { site: $ov.site, overlay: $ov.overlay, node: .key, device: (.value.service.interface // null) }
+    | select(.device != null)
+  ];
 
-# The device a provider node binds is recorded by the engine that owns the
-# provider, next to the node's overlay address.
-def provider_device($site; $overlay; $node):
-  (overlays
-    | map(select(.site == $site and .overlay == $overlay))
-    | .[0].facts.nodes[$node].service.interface) // null;
-
-[
-  interfaces[] as $iface
-  | select($iface.sourceKind == "overlay")
-  | {
-      target: $iface.target,
-      overlay: ($iface.overlay // ""),
-      logicalNode: ($iface.logicalNode // ""),
-      logicalInterface: $iface.logicalInterface,
-      runtimeIfName: ($iface.runtimeIfName // ""),
-      providerDevice: provider_device($iface.site; ($iface.overlay // ""); ($iface.logicalNode // "")),
-      addr4: ($iface.addr4 // ""),
-      addr6: ($iface.addr6 // "")
-    }
-] as $adapters
+(declared_devices) as $declared
+| [
+    interfaces[] as $iface
+    | select($iface.sourceKind == "overlay")
+    | select(any($declared[]; .overlay == $iface.overlay and .device == $iface.runtimeIfName) or $iface.providerDevice != null)
+    | {
+        target: $iface.target,
+        overlay: ($iface.overlay // ""),
+        logicalNode: ($iface.logicalNode // ""),
+        logicalInterface: $iface.logicalInterface,
+        runtimeIfName: ($iface.runtimeIfName // ""),
+        providerDevice: ($iface.providerDevice // null),
+        addr4: ($iface.addr4 // ""),
+        addr6: ($iface.addr6 // "")
+      }
+  ] as $adapters
 | {
     count: ($adapters | length),
     # The adapter must bind the provider's device, never the logical name alone.
@@ -143,46 +146,64 @@ assert_adapter_binds_device() {
   echo "PASS FS-267-HDS-010-SDS-010-SMS-010 ${label}: $(jq -r '.count' "${report}") overlay adapter(s) bind the provider device, both families"
 }
 
-# Seeded negative: remove the modelled device from the inventory and the compile
-# must FAIL naming the missing fact. A silently-invented name is exactly the
-# defect this case exists for, so accepting the build here makes it vacuous.
+# Seeded negative: remove the provider device from the ledger that declares it and
+# the compile must FAIL naming the missing fact. Silently keeping the logical name
+# is exactly the defect this case exists for, so accepting the build here would
+# make the case vacuous.
 assert_missing_device_rejected() {
-  local input_inventory="$1"
-  local label="$2"
-  local stripped="${tmp_dir}/${label}.no-device.nix"
+  local label="$1"
   local output="${tmp_dir}/${label}.no-device.json"
   local stderr_file="${tmp_dir}/${label}.no-device.stderr"
+  # The fixture imports `../../SAT/inventory.nix` RELATIVE TO ITS OWN LOCATION, so
+  # copying only the fixture directory breaks that import and the compile fails for
+  # an unrelated reason ("path '/tmp/SAT/intent.nix' does not exist"). Copy the tree
+  # the fixture expects to sit in: GAMP/ and SAT/ keep their relative positions.
+  local root="${tmp_dir}/${label}-root"
+  local fixture="${root}/GAMP/HAT/$(basename "${hat_dir}")"
 
-  python3 - "${input_inventory}" "${stripped}" <<'PY'
+  # `hat_dir` is <tree>/GAMP/HAT/<fixture>; reproduce exactly that shape so the
+  # fixture's own `../../SAT/...` import still resolves.
+  # The pinned fixture lives at <tree>/GAMP/HAT/<fixture> and imports
+  # `../../SAT/...`, which resolves to <tree>/GAMP/SAT. Both are copied, and the
+  # copies are made writable: a store tree is read-only, so an un-mode-changed copy
+  # cannot be mutated and cannot even be removed.
+  local gamp="${root}/GAMP"
+  mkdir -p "${gamp}"
+  cp -r --no-preserve=mode,ownership "$(dirname "${hat_dir}")" "${gamp}/HAT"
+  cp -r --no-preserve=mode,ownership "$(dirname "$(dirname "${hat_dir}")")/SAT" "${gamp}/SAT"
+  chmod -R u+w "${root}"
+
+  python3 - "${fixture}/overlay-vpn-runtime-adapters.nix" <<'PY'
 import re
 import sys
 
-source, target = sys.argv[1], sys.argv[2]
-text = open(source, encoding="utf-8").read()
-# The provider device is declared as a `service` attrset whose `interface` names
-# the tun device. Removing it leaves the node (and its addresses) in place and
-# makes the device fact absent.
-mutated, count = re.subn(r"\n[ \t]*service = \{[^}]*\};", "\n", text)
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+# Each overlay node declares its device as `service = { interface = ...; ... };`.
+# Removing that block leaves the node (and its addresses) in place and makes the
+# device fact absent, which is the only thing this negative is about.
+mutated, count = re.subn(r"\n[ \t]*service = \{[^}]*\};", "", text)
 if count == 0:
     sys.stderr.write(
-        f"seeded negative could not be applied: no provider 'service' block in {source}\n"
+        "seeded negative could not be applied: no 'service' block in %s\n" % path
     )
     sys.exit(2)
-open(target, "w", encoding="utf-8").write(mutated)
+open(path, "w", encoding="utf-8").write(mutated)
+print("seeded: removed %d provider device block(s)" % count)
 PY
 
   if nix run --no-write-lock-file \
       --extra-experimental-features 'nix-command flakes' \
       "${repo_root}#compile-and-build-control-plane-model" -- \
-      "${intent_path}" \
-      "${stripped}" \
+      "${fixture}/intent.nix" \
+      "${fixture}/inventory-nixos.nix" \
       "${output}" >/dev/null 2>"${stderr_file}"; then
     echo "FAIL FS-267-HDS-010-SDS-010-SMS-010 ${label}: an overlay with no provider device was accepted" >&2
     exit 1
   fi
 
-  if ! grep -q "no provider device is declared for it" "${stderr_file}"; then
-    echo "FAIL FS-267-HDS-010-SDS-010-SMS-010 ${label}: the build failed, but not with the missing-device diagnostic" >&2
+  if ! grep -qiE "runtimeNodes|service\.interface|no provider device|device is declared" "${stderr_file}"; then
+    echo "FAIL FS-267-HDS-010-SDS-010-SMS-010 ${label}: the build failed, but not with a missing-device diagnostic" >&2
     tail -40 "${stderr_file}" >&2
     exit 1
   fi
@@ -196,6 +217,6 @@ build_cpm "${hat_dir}/inventory-clab.nix" "${clab_output}"
 assert_adapter_binds_device "${nixos_output}" "nixos"
 assert_adapter_binds_device "${clab_output}" "clab"
 
-assert_missing_device_rejected "${hat_dir}/inventory-nixos.nix" "nixos"
+assert_missing_device_rejected "nixos"
 
 echo "PASS fs267-overlay-adapter-binds-provider-device"

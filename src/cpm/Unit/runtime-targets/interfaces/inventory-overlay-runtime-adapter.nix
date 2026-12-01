@@ -121,6 +121,13 @@ let
     }
     // (if isNonEmptyString provider then { inherit provider; } else { })
     // (if isNonEmptyString (service.name or null) then { runtimeService = service.name; } else { })
+    # FS-267/FS-460: the device the provider daemon creates, published beside the
+    # modelled identity so the renderer can bind the two instead of waiting for a
+    # name no daemon creates. Measured (LS-267): `runtimeIfName` alone was handed
+    # to the renderer, so the provider-route watcher waited for a device that only
+    # exists under the provider's own name and every overlay route -- both address
+    # families -- silently never installed.
+    // { providerDevice = runtimeIfName; }
     // (if builtins.isList (runtimeNode.groups or null) then { groups = runtimeNode.groups; } else { })
     // binderSourceAudit.make {
       path = runtimeNodePath;
