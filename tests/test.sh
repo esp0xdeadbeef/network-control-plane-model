@@ -210,15 +210,30 @@ tmp_dir="$(mktemp -d)"
 # the next run starts a fresh one beside it.
 _on_exit() {
   local rc=$?
-  rm -rf "${tmp_dir}"
   if (( rc == 0 )); then
-    rm -rf ${case_root:+"${case_root}"} ${suite_tmpdir:+"${suite_tmpdir}"}
+    rm -rf "${tmp_dir}" ${case_root:+"${case_root}"} ${suite_tmpdir:+"${suite_tmpdir}"}
     return 0
   fi
+  # THE LOGS ARE THE ONLY EVIDENCE A FAILED SWEEP PRODUCES, SO A FAILED SWEEP
+  # KEEPS THEM.
+  #
+  # `tmp_dir` holds one `<case>.log` per case -- the captured stdout+stderr that
+  # `record_result` greps for the PASS/FAIL line. It used to be removed
+  # unconditionally, so a non-zero run kept the (now empty) scratch directories
+  # and threw away the logs that explain them:
+  #
+  #   kept /var/tmp/ncpm-tmp/cases.network-control-plane-model.791850
+  #     (run did not exit cleanly)
+  #   $ find .../cases.network-control-plane-model.791850 -type f
+  #   .../case.tests_FS-255-.../cpm-pinned-paths-797718/network-labs-path
+  #
+  # -- measured after FS-255-HDS-010-SDS-010-SMS-010 hit the 1800s timeout in a
+  # 216-case sweep, which left nothing to read.
   local kept
-  for kept in "${case_root:-}" "${suite_tmpdir:-}"; do
+  for kept in "${tmp_dir:-}" "${case_root:-}" "${suite_tmpdir:-}"; do
     [[ -n "${kept}" ]] && printf 'kept %s (run did not exit cleanly)\n' "${kept}" >&2
   done
+  [[ -n "${tmp_dir:-}" ]] && printf 'logs: %s/*.log\n' "${tmp_dir}" >&2
   return 0
 }
 trap _on_exit EXIT
