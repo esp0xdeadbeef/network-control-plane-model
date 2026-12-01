@@ -583,6 +583,24 @@ let
     virtualRequired { inherit ifacePath taxonomy; }
     // {
       explicit = explicitRole;
+      # FS-310-HDS-010-SDS-010-SMS-120: the per-interface role facts, under the
+      # name the consumer contract uses.
+      #
+      # The record existed only as `explicit.explicitWan`/`explicitTransit`/...,
+      # while the renderer's view reads `roles.<role>` (`roles.wan`, `roles.uplink`,
+      # `roles.transit`, `roles.localAdapter`, `roles.overlay`, ...). Two spellings
+      # of one fact meant the renderer saw no role record for every interface and
+      # failed closed -- `interface 'ens3' carries no explicit explicitLocalAdapter
+      # role fact` -- on a bundle that did publish it. Publishing both is
+      # deliberate during the rename: `explicit` is what older consumers read, and
+      # `roles` is the contract, so neither side has to guess which exists.
+      roles = {
+        wan = explicitRole.explicitWan;
+        uplink = explicitRole.explicitUplink;
+        transit = explicitRole.explicitTransit;
+        localAdapter = explicitRole.explicitLocalAdapter;
+        overlay = sourceKind == "overlay";
+      };
       inherit interfaceClass dhcpAuthority dnsResolver;
     };
 in
