@@ -1,0 +1,20 @@
+[
+  {
+    "code": "policy-ds-return-path-missing",
+    "expectedLane": "client-edge",
+    "family": 4,
+    "interface": "p2p-client-edge-downstream-selector",
+    "prefix": "198.51.100.10/32",
+    "role": "downstream-selector",
+    "runtimeTarget": "mini-smt-fs-390-hds-010-sds-010-sms-010-downstream-selector"
+  },
+  {
+    "code": "policy-ds-return-path-missing",
+    "expectedLane": "client-edge",
+    "family": 4,
+    "interface": "p2p-downstream-selector-policy--access-client-edge",
+    "prefix": "198.51.100.10/32",
+    "role": "policy",
+    "runtimeTarget": "mini-smt-fs-390-hds-010-sds-010-sms-010-policy"
+  }
+]

@@ -1,7 +1,7 @@
 output-compiler-signed.json
 vib.sh
 output-solver-signed.json
-*.json
+output-*.json
 result
 result-*
 .test-scratch/

@@ -1577,7 +1577,7 @@ jobs:
           # with "failed to execute /usr/bin/script: No such file or directory".
           if unshare -Urn true >/dev/null 2>&1; then
             netns="unshare -Urn"
-          elif sudo -n env "PATH=${PATH}" "NIX_PATH=${NIX_PATH:-}" unshare -n true >/dev/null 2>&1; then
+          elif sudo -n env "PATH=${PATH}" "NIX_PATH=${NIX_PATH:-}" "TMPDIR=${TMPDIR:-}" unshare -n true >/dev/null 2>&1; then
             # NIX_PATH TRAVELS WITH PATH, for the same reason and by the same mechanism.
             # `sudo` scrubs the environment, so `import <nixpkgs>` inside the namespace
             # resolved against nothing:
@@ -1589,7 +1589,24 @@ jobs:
             # FS-530-HDS-010-SDS-010-SMS-010 -- while the job's own audit step reported
             # PASS CACHE-NIXPATH, because the pin was set for the job and then dropped by
             # sudo before the test ever ran.
-            netns="sudo -n env PATH=${PATH} NIX_PATH=${NIX_PATH:-} unshare -n"
+            #
+            # TMPDIR TRAVELS TOO, and it is not cosmetic. `sudo` dropping it made
+            # `tests/test.sh` take its "no caller TMPDIR" fallback and stage scratch
+            # inside the repository. Two things then went wrong at once, both measured
+            # in network-control-plane-model run 46631638713:
+            #
+            #   * every case that evaluates its own flake as
+            #     `builtins.getFlake "path:${repo_root}"` copied the tree while the
+            #     sweep was writing scratch into it -- shard 2, FS-140 internal case:
+            #       error: path '.../.test-scratch/run.9ah9WAeJ/tmp.5BtQOHoEBa/
+            #         empty-selector.err' does not exist
+            #   * a `path:` input is content-addressed, so each scratch write changed the
+            #     flake's store path. Everything the warm job cached for that flake was
+            #     then a miss on a runner with no network.
+            #
+            # The scratch directory is RUNNER_TEMP: disk-backed, outside the checkout, so
+            # no `path:` copy can see it.
+            netns="sudo -n env PATH=${PATH} NIX_PATH=${NIX_PATH:-} TMPDIR=${TMPDIR:-} unshare -n"
           else
             echo "::error::this host gives no network namespace, so an offline run cannot be verified"
             exit 1

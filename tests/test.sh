@@ -147,12 +147,47 @@ fi
 # and one kill of the sweep left /tmp so full that the kernel reclaimed it.
 #
 # So the suite's scratch directory is chosen by PREFERENCE, not by luck: a
-# caller's TMPDIR wins (CI sets one), then a disk-backed directory under the
-# repository's own tree, and only then the platform default. Whatever is chosen
-# is exported, so `mktemp -d` in a case inherits it.
+# caller's TMPDIR wins (CI sets one), then a disk-backed directory NEXT TO the
+# repository, and only then the platform default. Whatever is chosen is exported,
+# so `mktemp -d` in a case inherits it.
+#
+# NOT INSIDE THE REPOSITORY, AND THAT IS NOT A PREFERENCE.
+#
+# The scratch used to default to `${repo_root}/.test-scratch`, and dozens of cases
+# evaluate their own flake as `builtins.getFlake "path:${repo_root}"`. A `path:`
+# input is a COPY of the tree, so staging inside the repository has three costs:
+#
+#   * the copy races every file a sibling case creates or deletes while it walks,
+#     which fails as
+#
+#       error: path '.../.test-scratch/run.XXXXXXXX/tmp.YYYYY/empty-selector.err'
+#         does not exist
+#
+#     -- measured in network-control-plane-model run 46631638713, shard 2, in the
+#     FS-960 sweep shim, where the sweep's own scratch was inside the tree the
+#     FS-140 case was copying;
+#   * the copy is CONTENT-addressed, so every scratch write changes the flake's
+#     store path. That is a cache miss for everything warmed from the pre-matrix
+#     job, and the CI runner has no network: the test then fails on a missing
+#     store path rather than on its subject. A sweep that stages in the tree can
+#     never be offline-clean;
+#   * `.test-scratch/` is gitignored, so the copy does not even need to be dirty
+#     in the eyes of git to be a different store path.
+#
+# A directory beside the repository is disk-backed (the reason the in-repo
+# fallback existed) and invisible to every `path:` copy. It is keyed by the
+# repository's own name so two checkouts side by side cannot collide.
+#
+# A CALLER NAMED A DIRECTORY THAT DOES NOT EXIST YET: MAKE IT.
+# `TMPDIR=/var/tmp/some-run` before the first run is the natural way to point a
+# sweep at a disk-backed directory; demanding it already exist sent the run back
+# to the in-repo fallback, which is exactly the staging this comment forbids.
+if [[ -n "${TMPDIR:-}" && ! -d "${TMPDIR}" ]]; then
+  mkdir -p "${TMPDIR}" 2>/dev/null || TMPDIR=""
+fi
 suite_tmpdir=""
 if [[ -z "${TMPDIR:-}" || ! -d "${TMPDIR:-}" ]]; then
-  scratch_root="${repo_root}/.test-scratch"
+  scratch_root="$(dirname "${repo_root}")/.test-scratch/$(basename "${repo_root}")"
   if mkdir -p "${scratch_root}" 2>/dev/null && [[ -w "${scratch_root}" ]]; then
     TMPDIR="$(mktemp -d "${scratch_root}/run.XXXXXXXX")"
     export TMPDIR
@@ -161,7 +196,52 @@ if [[ -z "${TMPDIR:-}" || ! -d "${TMPDIR:-}" ]]; then
 fi
 
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "${tmp_dir}" ${suite_tmpdir:+"${suite_tmpdir}"}' EXIT
+# A SWEEP THAT IS INTERRUPTED MUST NOT DELETE THE SCRATCH ITS CHILDREN ARE USING.
+#
+# The suite directory is shared by every case (TMPDIR), and a case stages files
+# under it that `nix eval` later reads by absolute path. Removing it on the way
+# out of an interrupted run makes every still-running case fail with
+#
+#   error: path '.../run.XXXXXXXX/tmp.YYYYY' does not exist
+#
+# -- measured: a 32-way sweep whose outer `timeout` fired produced 27 failures, a
+# different set each run, each one a missing path under the suite directory. On a
+# clean exit the directory is still removed; on a signal it is left behind, and
+# the next run starts a fresh one beside it.
+_on_exit() {
+  local rc=$?
+  rm -rf "${tmp_dir}"
+  if (( rc == 0 )); then
+    rm -rf ${case_root:+"${case_root}"} ${suite_tmpdir:+"${suite_tmpdir}"}
+    return 0
+  fi
+  local kept
+  for kept in "${case_root:-}" "${suite_tmpdir:-}"; do
+    [[ -n "${kept}" ]] && printf 'kept %s (run did not exit cleanly)\n' "${kept}" >&2
+  done
+  return 0
+}
+trap _on_exit EXIT
+
+# A TMPDIR PER CASE, NOT ONE PER SWEEP.
+#
+# The cases run CONCURRENTLY and several stage fixed file names under TMPDIR --
+# `nixos-cpm.json.missing-fabric-link.json` and friends. Two cases sharing one
+# TMPDIR therefore raced, and the loser reported the winner's cleanup as its own
+# missing input:
+#
+#   error: path '.../run.x/tmp.mJp8qPSJZO/nixos-cpm.json.missing-fabric-link.json'
+#     does not exist
+#
+# Both cases pass alone; only the collision fails, which is the signature of a
+# shared scratch directory. Each case gets its own directory under this root (see
+# the loop below); keeping everything under one root is what makes the clean-exit
+# trap above able to remove it all in one `rm`.
+case_root=""
+if [[ -n "${TMPDIR:-}" ]]; then
+  case_root="${TMPDIR}/cases.$(basename "${repo_root}").$$"
+  mkdir -p "${case_root}" 2>/dev/null || case_root=""
+fi
 
 declare -A pid_to_name=()
 declare -A pid_to_log=()
@@ -245,7 +325,20 @@ for test_file in "${test_files[@]}"; do
   log_file="${tmp_dir}/${name//\//__}.log"
   printf 'START %s\n' "${name}"
 
-  ${setsid_bin:+"${setsid_bin}"} timeout "${test_timeout_seconds}" bash -c '
+  # PER-CASE DIRECTORY, under the sweep's own scratch root when it has one. The
+  # case name is the key, so a directory kept by an interrupted run is identified
+  # rather than anonymous, and re-running the same case reuses it instead of
+  # piling up new ones.
+  case_dir=""
+  if [[ -n "${case_root}" ]]; then
+    case_dir="${case_root}/case.$(printf '%s' "${name}" | tr -c 'A-Za-z0-9._-' '_')"
+    mkdir -p "${case_dir}" 2>/dev/null || case_dir=""
+  fi
+
+  # `env`, because `setsid` takes a COMMAND and would try to execute
+  # `TMPDIR=<path>` as one ("setsid: failed to execute TMPDIR=...: No such file").
+  ${setsid_bin:+"${setsid_bin}"} env TMPDIR="${case_dir:-${TMPDIR:-}}" \
+    timeout "${test_timeout_seconds}" bash -c '
     _common="$1"
     _test="$2"
     _trace="$(basename "${_test}" .sh)"

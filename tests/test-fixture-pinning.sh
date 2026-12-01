@@ -78,10 +78,65 @@ if [[ -n "${nixos_env}" ]]; then
   fail "P2 NIXOS_SRC still appears under tests/, so a reader is sent to the consumer repo"
 fi
 
-# SN1: the tracked-lock check must reject an untracked lock. Evaluate the same
-# predicate against a file that is not under git.
+# Scratch for the seeded negatives below. Created BEFORE them because P3's own
+# negative (SN3) needs a throwaway repository.
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
+
+# P3: no fixture a case reads is SILENTLY IGNORED.
+#
+# This is not hypothetical. `.gitignore` carried a bare `*.json`, so
+# `tests/lib/FS-390-HDS-010-SDS-010-SMS-010.known-finding.json` -- a pin file
+# the case reads to report a pinned finding instead of a red suite -- was
+# staged, shown by `git status`, and then never committed by `git add -A`,
+# because the ignore rule silently won. CI checked out main, the pin file was
+# absent, the case fell through to its strict path, and shard 11 failed with
+#
+#   FAIL FS-390-HDS-010-SDS-010-SMS-010: CPM compileAndBuildFromPaths did not
+#     expose forwardingOut
+#
+# while the same case passed on every developer machine. A fixture that exists
+# in a working tree but cannot be committed is a test that cannot be
+# reproduced, which is the same defect P1 guards against for flake.lock.
+#
+# The check is the ignore rule, evaluated the only way git defines it: ask
+# `check-ignore` for every fixture-shaped file under tests/ and fixtures/, and
+# fail on any answer that is not a tracked file. Tracked beats ignored (`git
+# add -f`, or a rule added later), so a file git already knows is accepted.
+for fixture_dir in tests fixtures; do
+  [[ -d "${repo_root}/${fixture_dir}" ]] || continue
+  while IFS= read -r fixture; do
+    [[ -n "${fixture}" ]] || continue
+    rel="${fixture#"${repo_root}/"}"
+    # Tracked files are fine however the ignore rules read: the content is in
+    # the commit, which is what this predicate is about.
+    if git -C "${repo_root}" ls-files --error-unmatch "${rel}" >/dev/null 2>&1; then
+      continue
+    fi
+    ignored_by="$(git -C "${repo_root}" check-ignore -v "${rel}" 2>/dev/null || true)"
+    [[ -z "${ignored_by}" ]] && continue
+    echo "FAIL fixture-pinning: P3 fixture is ignored and cannot be committed:" >&2
+    echo "  ${ignored_by}" >&2
+    fail "P3 ${rel} is gitignored, so CI cannot see the fixture this suite reads"
+  done < <(find "${repo_root}/${fixture_dir}" -maxdepth 3 \
+             \( -name '*.json' -o -name '*.nix' -o -name '*.yaml' -o -name '*.yml' \) \
+             -type f -print 2>/dev/null | LC_ALL=C sort)
+done
+
+# SN3: the P3 predicate must actually fire. Prove it against a temporary
+# repository with the same `*.json` rule that hid the FS-390 pin, rather than
+# trusting that `check-ignore` was wired up correctly.
+fixture_probe="${tmp_dir}/p3probe"
+mkdir -p "${fixture_probe}/tests/lib"
+git -C "${fixture_probe}" init -q
+printf '*.json\n' >"${fixture_probe}/.gitignore"
+: >"${fixture_probe}/tests/lib/some.known-finding.json"
+if ! ( cd "${fixture_probe}" && git check-ignore -q tests/lib/some.known-finding.json ); then
+  fail "SN3 the P3 predicate did not detect a fixture hidden by a '*.json' rule"
+fi
+
+# SN1: the tracked-lock check must reject an untracked lock. Evaluate the same
+# predicate against a file that is not under git.
 git -C "${tmp_dir}" init -q
 : >"${tmp_dir}/flake.lock"
 if git -C "${tmp_dir}" ls-files --error-unmatch flake.lock >/dev/null 2>&1; then
