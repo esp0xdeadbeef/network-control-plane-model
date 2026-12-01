@@ -944,6 +944,97 @@ let
           addFamily 6 (addFamily 4 iface))
       ifaces;
 
+  # A LANE DEFAULT MUST EXIST IN EVERY TABLE THE LANE OWNS, ON THE DEVICE THAT OWNS
+  # THE GATEWAY.
+  #
+  # The access-clients lane holds the access-edge p2p (table 1002) and the tenant
+  # bridge (table 1001); the rendered ip rules select per interface
+  # (`from 10.2.30.0/24 iif access-clients lookup 1001`), so the tenant table must
+  # carry the default or the client gets "Network is unreachable" (measured: 100%
+  # loss, dns NO-RESOLUTION, https 000, no IPv6 default -- while tang works).
+  #
+  # The copy cannot sit on the tenant bridge: its gateway is not that interface
+  # peer, and the renderer correctly refuses it. It belongs on the gateway device
+  # with the tenant table stamped on the record -- the canonical projection reads
+  # that `tableId`.
+  projectLaneDefaultsAcrossTables =
+    target: interfaces:
+    let
+      ifaces = attrsOrEmpty interfaces;
+      laneOf = iface: attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
+      allocOf =
+        iface:
+        let
+          alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
+        in
+        if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
+      routesOf =
+        family: iface:
+        listOrEmpty ((attrsOrEmpty (iface.routes or null))."ipv${toString family}" or null);
+      isDefault = r: builtins.isAttrs r && builtins.elem (r.dst or null) [ "0.0.0.0/0" "::/0" ];
+      alreadyStamped =
+        family: tableId: iface:
+        builtins.any
+          (r: isDefault r && (r.tableId or null) == tableId)
+          (routesOf family iface);
+      addFor =
+        family: ifName: iface:
+        let
+          lane = laneOf iface;
+          myAccess = lane.access or null;
+          myAlloc = allocOf iface;
+          donors = builtins.filter isDefault (routesOf family iface);
+          peers = builtins.filter
+            (n:
+              n != ifName
+              && builtins.isAttrs (ifaces.${n} or null)
+              && ((laneOf ifaces.${n}).access or null) == myAccess
+              && allocOf ifaces.${n} != null
+              && allocOf ifaces.${n} != myAlloc
+              # Only a TENANT interface table needs the gateway default: it is the
+              # one whose sources the ip rules select and whose own gateway test
+              # cannot pass. Copying into peer access-uplink tables instead was
+              # rejected by FS-540-045 ("access-mgmt transit default routes must be
+              # deduplicated").
+              && ((laneOf ifaces.${n}).kind or null) == "tenant")
+            (builtins.attrNames ifaces);
+          copies = builtins.concatMap
+            (n:
+              let
+                tableId = allocOf ifaces.${n};
+              in
+              if alreadyStamped family tableId iface then
+                [ ]
+              else
+                builtins.map
+                  (donor:
+                    donor
+                    // {
+                      tableId = tableId;
+                      lane = attrsOrEmpty ((laneOf ifaces.${n}) // { });
+                      policyOnly = true;
+                      reason = "policy-table-default-reachability";
+                      intent = (attrsOrEmpty (donor.intent or null)) // {
+                        policyTableDefaultComplement = true;
+                        source = "policy-default-lane";
+                      };
+                    })
+                  donors)
+            peers;
+          routes = attrsOrEmpty (iface.routes or null);
+        in
+        if myAccess == null || myAlloc == null || copies == [ ] then
+          iface
+        else
+          iface
+          // {
+            routes = routes // {
+              "ipv${toString family}" = listOrEmpty (routes."ipv${toString family}" or null) ++ copies;
+            };
+          };
+    in
+    builtins.mapAttrs (ifName: iface: addFor 6 ifName (addFor 4 ifName iface)) ifaces;
+
   normalizeRuntimeTargetRoutes =
     normalizeRuntimeTargetRoutesWith { };
 

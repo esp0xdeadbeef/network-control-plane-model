@@ -94,7 +94,16 @@ let
                   # nested model.
                   deploymentHost =
                     ((entry.target.placement or { }).host or null);
-                  inherit family dst tableId;
+                  inherit family dst;
+                  # FS-540-045: A ROUTE MAY NAME ITS OWN TABLE. Taking the
+                  # INTERFACE allocation unconditionally published the cobalt
+                  # access-clients lane default (dst 0.0.0.0/0 via 10.1.0.1,
+                  # tableId 1001, on the p2p interface that owns the gateway) as
+                  # tableId 1002, where it deduplicated against the compiler
+                  # record: the tenant table never got it and the tenant client
+                  # had no egress. A table the producer states is a modelled fact.
+                  tableId =
+                    if builtins.isInt (route.tableId or null) then route.tableId else tableId;
                   gateway = route.${viaField} or null;
                   metric = route.metric or null;
                   kind = (route.intent or { }).kind or null;
