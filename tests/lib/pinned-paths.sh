@@ -57,6 +57,27 @@ _resolve_network_labs() {
       return
     fi
   fi
+  # A CLOSED STORE CANNOT FETCH, BUT IT CAN STILL ANSWER.
+  #
+  # The CI shard runs offline (NIX_OFFLINE=1, store closed), so `builtins.getFlake`
+  # above cannot resolve a `github:` input and the whole case died with
+  #   ERROR: cannot resolve network-labs flake input. Set NETWORK_LABS_PATH.
+  #   FAIL FS-270-...-040: internal case ... exited 1 without a PASS/FAIL line
+  # `nix flake archive --offline` reads the inputs the store already holds (the warm
+  # job put them there) and needs no network. Measured: it returns
+  #   .inputs["network-labs"].path = /nix/store/<hash>-source
+  # with the store warm and the network closed.
+  local repo_root arch resolved_arch
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+  if arch="$(nix flake archive --offline --json "path:${repo_root}" 2>/dev/null)"; then
+    resolved_arch="$(jq -r '.inputs["network-labs"].path // empty' <<<"${arch}" 2>/dev/null || true)"
+    if [[ -n "${resolved_arch}" ]]; then
+      _pinned_network_labs="${resolved_arch}"
+      echo "${resolved_arch}" > "${cache_file}"
+      echo "${_pinned_network_labs}"
+      return
+    fi
+  fi
   echo "ERROR: cannot resolve network-labs flake input. Set NETWORK_LABS_PATH." >&2
   return 1
 }
