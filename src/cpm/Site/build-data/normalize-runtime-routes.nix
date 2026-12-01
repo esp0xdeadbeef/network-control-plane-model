@@ -847,22 +847,42 @@ let
       routesOf = family: iface: listOrEmpty ((attrsOrEmpty (iface.routes or null))."ipv${toString family}" or null);
       laneOfIface = iface: attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
       accessOf = iface: (laneOfIface iface).access or null;
-      hasDefault = family: iface: builtins.any (r: builtins.isAttrs r && (r.dst or null) == defaultDst family) (routesOf family iface);
-      donorsFor =
-        family: iface:
-        builtins.filter
+      # "already present" means already marked as a policy-table entry: a lane may
+      # legitimately carry the compiler's default as well, and this pass exists to
+      # add the policy-table view of it, not to replace it.
+      hasMarkedDefault = family: iface:
+        builtins.any
           (r:
             builtins.isAttrs r
             && (r.dst or null) == defaultDst family
-            && (r.policyOnly or false) == true
-            && ((attrsOrEmpty (r.lane or null)).access or null) == accessOf iface)
+            && ((attrsOrEmpty (r.intent or null)).source or null) == "policy-default-lane")
+          (routesOf family iface);
+      uplinkOf = iface: (laneOfIface iface).uplink or null;
+      # A donor is a modelled default that belongs to this lane: either it already
+      # names the lane's access, or it is unlaned and sits on an interface that
+      # carries the lane's uplink (the same attribution the complement pass uses).
+      donorBelongs =
+        family: iface: r:
+        builtins.isAttrs r
+        && (r.dst or null) == defaultDst family
+        && (r.policyOnly or false) == true
+        && (
+          ((attrsOrEmpty (r.lane or null)).access or null) == accessOf iface
+          || (
+            ((attrsOrEmpty (r.lane or null)).access or null) == null
+            && uplinkOf iface != null
+          )
+        );
+      donorsFor =
+        family: iface:
+        builtins.filter (r: donorBelongs family iface r)
           (builtins.concatMap (routesOf family) (builtins.attrValues ifaces));
       addFamily =
         family: iface:
         let
           donors = donorsFor family iface;
         in
-        if hasDefault family iface || donors == [ ] then
+        if hasMarkedDefault family iface || donors == [ ] then
           iface
         else
           let
@@ -881,7 +901,47 @@ let
           in
           iface // { routes = routes // { "ipv${toString family}" = listOrEmpty (routes."ipv${toString family}" or null) ++ [ extra ]; }; };
     in
-    if (target.role or "") != "upstream-selector" then
+    # A policy lane keeps the compiler's default (it is the modelled exit
+    # selection) AND carries the policy-table entry that names it as such. Two
+    # records, two roles: the tables differ, so FS-315's one-record-per-key holds.
+    if (target.role or "") == "policy" then
+      builtins.mapAttrs
+        (ifName: iface:
+          let
+            lane = laneOfIface iface;
+            own = builtins.filter
+              (r: builtins.isAttrs r && (r.dst or null) == defaultDst 4 && (r.policyOnly or false) == true)
+              (routesOf 4 iface);
+            alreadyMarked = builtins.any
+              (r: (attrsOrEmpty (r.intent or null)).source or null == "policy-default-lane")
+              own;
+            routes = attrsOrEmpty (iface.routes or null);
+          in
+          if
+            (lane.kind or null) != "access-uplink"
+            || own == [ ]
+            || alreadyMarked
+          then
+            iface
+          else
+            iface
+            // {
+              routes = routes // {
+                ipv4 = listOrEmpty (routes.ipv4 or null) ++ [
+                  ((builtins.head own)
+                  // {
+                    lane = laneOfIface iface;
+                    reason = "policy-table-default-reachability";
+                    intent = (attrsOrEmpty ((builtins.head own).intent or null)) // {
+                      policyTableDefaultComplement = true;
+                      source = "policy-default-lane";
+                    };
+                  })
+                ];
+              };
+            })
+        ifaces
+    else if (target.role or "") != "upstream-selector" then
       ifaces
     else
       builtins.mapAttrs
