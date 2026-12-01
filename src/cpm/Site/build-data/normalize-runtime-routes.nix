@@ -901,47 +901,7 @@ let
           in
           iface // { routes = routes // { "ipv${toString family}" = listOrEmpty (routes."ipv${toString family}" or null) ++ [ extra ]; }; };
     in
-    # A policy lane keeps the compiler's default (it is the modelled exit
-    # selection) AND carries the policy-table entry that names it as such. Two
-    # records, two roles: the tables differ, so FS-315's one-record-per-key holds.
-    if (target.role or "") == "policy" then
-      builtins.mapAttrs
-        (ifName: iface:
-          let
-            lane = laneOfIface iface;
-            own = builtins.filter
-              (r: builtins.isAttrs r && (r.dst or null) == defaultDst 4 && (r.policyOnly or false) == true)
-              (routesOf 4 iface);
-            alreadyMarked = builtins.any
-              (r: (attrsOrEmpty (r.intent or null)).source or null == "policy-default-lane")
-              own;
-            routes = attrsOrEmpty (iface.routes or null);
-          in
-          if
-            (lane.kind or null) != "access-uplink"
-            || own == [ ]
-            || alreadyMarked
-          then
-            iface
-          else
-            iface
-            // {
-              routes = routes // {
-                ipv4 = listOrEmpty (routes.ipv4 or null) ++ [
-                  ((builtins.head own)
-                  // {
-                    lane = laneOfIface iface;
-                    reason = "policy-table-default-reachability";
-                    intent = (attrsOrEmpty ((builtins.head own).intent or null)) // {
-                      policyTableDefaultComplement = true;
-                      source = "policy-default-lane";
-                    };
-                  })
-                ];
-              };
-            })
-        ifaces
-    else if (target.role or "") != "upstream-selector" then
+    if (target.role or "") != "upstream-selector" then
       ifaces
     else
       builtins.mapAttrs
