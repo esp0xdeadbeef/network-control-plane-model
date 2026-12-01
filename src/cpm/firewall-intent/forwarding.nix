@@ -367,9 +367,12 @@ else if role == "core" then
     #   FAIL FS-310-HDS-040-SDS-010-SMS-170: CPM-invented forwarding rule missing
     #   forwarding-model origin: ens82->ens81
     #
-    # So each rule names the relation (`relationId`), its tenant, and echoes the
-    # relation's own `from`/`to` record. The pair (relation, owned prefix) is now the
-    # authority the scan can hold the rule to.
+    # So each rule names the relations that authorize it (`relationIds`) and echoes
+    # their own `from`/`to` records. ONE RULE PER PREFIX, not one per relation: two
+    # external relations from the same tenant authorize the same prefix, and a rule
+    # per relation rendered the identical nft line twice (measured: 32 duplicated
+    # accept lines for 14 prefixes on the HAT fixture). The rule carries the whole
+    # authorizing set, which is the trace, without emitting the policy twice.
     tenantPublicEgressRules =
       let
         verdicts = import ../ControlModule/lib/verdicts.nix;
@@ -396,6 +399,34 @@ else if role == "core" then
           in
           map (source: { inherit relation source; }) ownedSources
         ) egressRelations;
+        # Group by the modeled prefix so a prefix authorized by several relations is
+        # still one rule, carrying all of them. Keyed by family AND prefix: the same
+        # text in another family is a different route.
+        egressByPrefix = builtins.foldl' (
+          acc: entry:
+          let
+            key = "${toString entry.source.family}|${entry.source.dst}";
+            previous = acc.${key} or null;
+            relationRecord = {
+              id = entry.relation.id or null;
+              from = entry.relation.from or null;
+              to = entry.relation.to or null;
+            };
+          in
+          acc
+          // {
+            ${key} =
+              if previous == null then
+                {
+                  inherit (entry) source;
+                  tenant = (attrsOrEmpty (entry.relation.from or null)).name or null;
+                  relations = [ relationRecord ];
+                }
+              else
+                previous // { relations = previous.relations ++ [ relationRecord ]; };
+          }
+        ) { } egressTenantSources;
+        egressPrefixes = builtins.attrValues egressByPrefix;
       in
       builtins.concatLists (
         map
@@ -404,16 +435,27 @@ else if role == "core" then
               map
                 (uplinkIface:
                   map
-                    (entry: {
-                      action = "accept";
-                      intent = {
-                        kind = "tenant-public-egress";
-                        source = "communicationContract.relations";
-                        relationId = entry.relation.id or null;
-                        tenant = (attrsOrEmpty (entry.relation.from or null)).name or null;
-                        from = entry.relation.from or null;
-                        to = entry.relation.to or null;
-                      };
+                    (entry:
+                      let
+                        # Keyed by id: attrNames/attrValues sort, so the emitted order
+                        # is deterministic and duplicates collapse.
+                        relationById = builtins.foldl' (
+                          relations: relation:
+                          if builtins.isString (relation.id or null) then
+                            relations // { ${relation.id} = relation; }
+                          else
+                            relations
+                        ) { } entry.relations;
+                      in
+                      {
+                        action = "accept";
+                        intent = {
+                          kind = "tenant-public-egress";
+                          source = "communicationContract.relations";
+                          inherit (entry) tenant;
+                          relationIds = builtins.attrNames relationById;
+                          relations = builtins.attrValues relationById;
+                        };
                       trafficType = "any";
                       matches = [ ];
                       fromInterface = transitIface.runtimeIfName;
@@ -425,9 +467,9 @@ else if role == "core" then
                         }
                       ];
                       comment = "allow-tenant-public-egress";
-                      applyTcpMssClamp = false;
-                    })
-                    egressTenantSources)
+                        applyTcpMssClamp = false;
+                      })
+                    egressPrefixes)
                 uplinkInterfaces))
           transitInterfaces);
 

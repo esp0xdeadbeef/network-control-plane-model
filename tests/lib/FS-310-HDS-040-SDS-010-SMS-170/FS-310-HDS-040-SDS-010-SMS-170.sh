@@ -156,14 +156,24 @@ def tenant_public_egress_ok(rule):
     # policy authority"). CPM emits these since 291b30c; before that the core dropped
     # tenant egress one hop before the NAT.
     intent = rule.get("intent")
+    relations = intent.get("relations") if is_obj(intent) else None
+    relation_ids = intent.get("relationIds") if is_obj(intent) else None
     return (
         is_obj(intent)
         and intent.get("kind") == "tenant-public-egress"
         and intent.get("source") == "communicationContract.relations"
-        and is_non_empty_string(intent.get("relationId"))
         and is_non_empty_string(intent.get("tenant"))
-        and is_obj(intent.get("from"))
-        and is_obj(intent.get("to"))
+        and is_non_empty_list(relations)
+        and is_non_empty_list(relation_ids)
+        and all(
+            is_obj(relation)
+            and is_non_empty_string(relation.get("id"))
+            and is_obj(relation.get("from"))
+            and is_obj(relation.get("to"))
+            for relation in relations
+        )
+        # the ids and the echoed records must be the same set
+        and sorted(relation_ids) == sorted(relation.get("id") for relation in relations)
         and rule.get("action") == "accept"
         and rule.get("comment") == "allow-tenant-public-egress"
         and is_non_empty_string(rule.get("fromInterface"))
@@ -337,10 +347,37 @@ authority_verified_mesh = 0
 nat_record_count = 0
 dns_contract_count = 0
 
+def rendered_identity(rule):
+    # What the platform actually emits: the same tuple twice is one nft line
+    # emitted twice, which is a duplicate decision, not extra authority.
+    def prefixes(key):
+        return tuple(
+            sorted(
+                (entry.get("family"), entry.get("prefix"))
+                for entry in (rule.get(key) or [])
+                if isinstance(entry, dict)
+            )
+        )
+
+    return (
+        rule.get("fromInterface"),
+        rule.get("toInterface"),
+        rule.get("action"),
+        rule.get("trafficType"),
+        rule.get("connectionState"),
+        rule.get("comment"),
+        prefixes("sourcePrefixes"),
+        prefixes("destinationPrefixes"),
+    )
+
+
 for enterprise_name, site_name, target_name, target in iter_targets(model):
     target_ctx = f"{enterprise_name}.{site_name}.{target_name}"
+    seen_identities = {}
     for rule in target.get("forwardingIntent", {}).get("rules", []) or []:
         rule_count += 1
+        identity = rendered_identity(rule)
+        seen_identities[identity] = seen_identities.get(identity, 0) + 1
         origin = forwarding_rule_origin(rule)
         if origin is None:
             violations.append(
@@ -375,6 +412,16 @@ for enterprise_name, site_name, target_name, target in iter_targets(model):
                 f"{target_ctx}: {TRACE} reverse new-flow accept {rule.get('fromInterface', '?')}->{rule.get('toInterface', '?')} "
                 "is a state-unqualified symmetric reverse without a distinct modeled reverse relation; "
                 "reverse new-flow authority requires a distinct forwarding-model relation"
+            )
+    # FS-310-HDS-040-SDS-010-SMS-170: an identical rendered rule emitted twice is
+    # the same policy decision twice; the model must merge the authorizing
+    # relations into one record instead (measured: 896 tenant-egress rules for 392
+    # prefixes before the merge, 32 duplicate accept lines on the HAT fixture).
+    for identity, count in seen_identities.items():
+        if count > 1:
+            violations.append(
+                f"{target_ctx}: {TRACE} duplicate forwarding rule emitted {count}x: "
+                f"{identity[0]}->{identity[1]} comment {identity[5]!r}"
             )
     nat_record_count += validate_nat_contract(target_ctx, target.get("natIntent", {}) or {}, violations)
     dns_contract_count += validate_dns_contract(target_ctx, target.get("services", {}).get("dns", {}) or {}, violations)
@@ -544,6 +591,37 @@ build_cpm "${hat_dir}/inventory-clab.nix" "${clab_output}"
 validate_origin_trace "${nixos_output}" "nixos"
 validate_origin_trace "${clab_output}" "clab"
 
+# A duplicate decision is a defect even when the rule it copies is authorized:
+# the platform would emit the same nft line twice. The model must merge the
+# authorizing relations into one record instead.
+inject_duplicate_rule() {
+  local input="$1"
+  local output="$2"
+
+  python3 - "$input" "$output" <<'PY'
+import json
+import sys
+
+src, dest = sys.argv[1:3]
+with open(src, "r", encoding="utf-8") as handle:
+    model = json.load(handle)
+
+for enterprise in model["control_plane_model"]["data"].values():
+    for site in enterprise.values():
+        for target in site.get("runtimeTargets", {}).values():
+            rules = target.setdefault("forwardingIntent", {}).setdefault("rules", [])
+            for rule in rules:
+                # Copy an authorized rule so the only violation is the duplicate.
+                if rule.get("comment") == "allow-tenant-public-egress":
+                    rules.append(json.loads(json.dumps(rule)))
+                    with open(dest, "w", encoding="utf-8") as output:
+                        json.dump(model, output)
+                    sys.exit(0)
+
+raise SystemExit("no tenant-egress rule available for the duplicate negative")
+PY
+}
+
 seeded="${tmp_dir}/seeded-cpm-invented-rule.json"
 inject_invented_rule "${nixos_output}" "${seeded}"
 if validate_origin_trace "${seeded}" "seeded-negative" quiet 2>"${tmp_dir}/seeded.stderr"; then
@@ -579,6 +657,19 @@ assert_label_negative() {
 assert_label_negative "labels-only" "lacks a valid transportAuthority dedicated-link-isolation record"
 assert_label_negative "external" "lacks a valid transportAuthority dedicated-link-isolation record"
 assert_label_negative "reverse" "state-unqualified symmetric reverse without a distinct modeled reverse relation"
+
+dup="${tmp_dir}/seeded-duplicate-rule.json"
+inject_duplicate_rule "${nixos_output}" "${dup}"
+if validate_origin_trace "${dup}" "seeded-duplicate" quiet 2>"${tmp_dir}/duplicate.stderr"; then
+  echo "FAIL FS-310-HDS-040-SDS-010-SMS-170: duplicated forwarding rule was accepted" >&2
+  exit 1
+fi
+if ! grep -Fq "duplicate forwarding rule emitted" "${tmp_dir}/duplicate.stderr"; then
+  echo "FAIL FS-310-HDS-040-SDS-010-SMS-170: duplicate negative did not report the duplicate diagnostic" >&2
+  cat "${tmp_dir}/duplicate.stderr" >&2
+  exit 1
+fi
+echo "PASS FS-310-HDS-040-SDS-010-SMS-170 seeded negative: duplicate rule rejected"
 
 validate_origin_trace "${nixos_output}" "nixos" quiet
 validate_origin_trace "${clab_output}" "clab" quiet
