@@ -105,6 +105,17 @@ let
                   tableId =
                     if builtins.isInt (route.tableId or null) then route.tableId else tableId;
                   gateway = route.${viaField} or null;
+                  # FS-540-045: a lane default sits on the interface that owns the
+                  # gateway, but a tenant interface carries the same default in ITS
+                  # table, where the gateway is NOT on-link. Rendered without the
+                  # on-link flag, networkd refuses it ("Gateway is not reachable")
+                  # and the table stays empty -- measured: the cobalt tenant table
+                  # has the [Route] block with GatewayOnLink=false and no default at
+                  # runtime, so the client has no egress. This is a producer fact:
+                  # the record exists because the gateway is reachable through the
+                  # lane, not through this interface's link.
+                  onLink =
+                    ((route.intent or { }).source or null) == "policy-default-lane";
                   metric = route.metric or null;
                   kind = (route.intent or { }).kind or null;
                   # FS-370-HDS-010-SDS-010-SMS-010 / FS-540: the preferred
