@@ -54,10 +54,19 @@ let
           attrsOrEmpty (overlayProvisioning.${backingRef.name} or null)
         else
           { };
-      runtimeNode = attrsOrEmpty ((attrsOrEmpty (overlay.runtimeNodes or null)).${nodeName} or null);
-      service = attrsOrEmpty (runtimeNode.service or null);
+      # The device the provider daemon creates on this node, recorded next to the
+      # node's overlay address (FS-460-HDS-010-SDS-010-SMS-010: "the
+      # container/interface this overlay node runs in"). It was read from
+      # `overlay.runtimeNodes`, a ledger this construction never populates, so an
+      # explicitly modelled overlay silently fell back to the LOGICAL name and the
+      # bundle demanded `overlay-<name>` while the daemon created its own tun.
+      # Measured on the cobalt HAT: nebula's `tun.dev` is `nebula-garnet`, the
+      # model said `overlay-garnet`, the provider-route watcher waited forever and
+      # every imported overlay route (both families) was never installed.
+      nodeOverlay = attrsOrEmpty ((attrsOrEmpty (overlay.nodes or null)).${nodeName} or null);
+      service = attrsOrEmpty (nodeOverlay.service or null);
     in
-    if isNonEmptyString (service.interface or null) then service.interface else null;
+    service.interface or null;
 in
 { nodeName, nodeRole, ifName, iface, portBindings, targetDef, targetHostName, targetId, realizedTarget }:
 let
@@ -258,6 +267,12 @@ let
     // (if effectiveMtu != null then { mtu = effectiveMtu; } else { })
     // (if portBinding != null && builtins.isAttrs (portBinding.vxlan or null) then { vxlan = portBinding.vxlan; } else { })
     // (if fabricLinkBinding != null then { fabricLink = fabricLinkBinding; } else { })
+    # FS-267/FS-460: the modelled identity of an overlay adapter is its
+    # `runtimeIfName`; the device that actually carries it is the provider's, and
+    # the two differ (measured: model `overlay-garnet`, nebula tun `nebula-garnet`).
+    # Both are published so the renderer can bind the second to the first instead
+    # of waiting for a name no daemon creates.
+    // (if sourceKind == "overlay" && isNonEmptyString overlayRuntimeIfName then { providerDevice = overlayRuntimeIfName; } else { })
     // (if sourceKind == "wan" then { upstream = requireString "${ifacePath}.upstream" (ifaceAttrs.upstream or null); } else { })
     // (if sourceKind == "wan" && builtins.isAttrs (ifaceAttrs.wan or null) then { wan = ifaceAttrs.wan; } else { })
     // (if sourceKind == "tenant" then { tenant = tenantName; } else { })
