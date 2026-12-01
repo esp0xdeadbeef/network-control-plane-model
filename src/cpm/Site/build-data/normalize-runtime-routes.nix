@@ -533,10 +533,35 @@ let
     target: interfaces:
     let
       allocations = indexedInterfaceAllocations target interfaces;
+      # FS-310-HDS-010-SDS-010-SMS-120: the lane's policy table is a MODEL fact and
+      # belongs on the lane, beside the access scope it already names.
+      #
+      # It was only ever stamped on route records, so an interface's
+      # `backingRef.lane` said which access a lane carried and nothing about the
+      # table that access selects. The renderer then had to elect one from route
+      # facts; when it stopped doing that (correctly) the fixture failed closed
+      # with "lane '...' carries no lane.tableId". The allocation is computed here
+      # already -- publish it where the lane is.
+      laneWithTableId =
+        ifName: iface:
+        let
+          lane = attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
+          alloc = attrsOrEmpty (allocations.${ifName} or null);
+          tableId = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
+        in
+        if lane == { } || !(builtins.isInt tableId) || lane ? tableId then
+          iface
+        else
+          iface
+          // {
+            backingRef = (attrsOrEmpty (iface.backingRef or null)) // {
+              lane = lane // { inherit tableId; };
+            };
+          };
     in
     builtins.mapAttrs
       (ifName: iface:
-      iface // { policyRoutingAllocation = allocations.${ifName}; })
+        laneWithTableId ifName (iface // { policyRoutingAllocation = allocations.${ifName}; }))
       interfaces;
 
   addPolicyRoutingAllocationsToTarget =
