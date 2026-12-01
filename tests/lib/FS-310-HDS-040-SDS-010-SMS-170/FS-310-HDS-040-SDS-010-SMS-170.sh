@@ -147,6 +147,31 @@ def delegated_public_egress_ok(rule):
     )
 
 
+def tenant_public_egress_ok(rule):
+    # A tenant's relation to an external destination authorizes exactly its own
+    # prefixes at the core, where the NAT happens. The rule must name the RELATION
+    # that authorizes it and echo that relation's own from/to record: an
+    # `intent.kind` label is topology provenance, not the forwarding-model record
+    # (FS-310-HDS-040-SDS-010-SMS-170 "Record topology provenance separately from
+    # policy authority"). CPM emits these since 291b30c; before that the core dropped
+    # tenant egress one hop before the NAT.
+    intent = rule.get("intent")
+    return (
+        is_obj(intent)
+        and intent.get("kind") == "tenant-public-egress"
+        and intent.get("source") == "communicationContract.relations"
+        and is_non_empty_string(intent.get("relationId"))
+        and is_non_empty_string(intent.get("tenant"))
+        and is_obj(intent.get("from"))
+        and is_obj(intent.get("to"))
+        and rule.get("action") == "accept"
+        and rule.get("comment") == "allow-tenant-public-egress"
+        and is_non_empty_string(rule.get("fromInterface"))
+        and is_non_empty_string(rule.get("toInterface"))
+        and is_non_empty_list(rule.get("sourcePrefixes"))
+    )
+
+
 def forwarding_rule_origin(rule):
     if relation_handoff_ok(rule):
         return "relation-handoff"
@@ -154,6 +179,8 @@ def forwarding_rule_origin(rule):
         return "dns-service-public-egress"
     if delegated_public_egress_ok(rule):
         return "delegated-public-egress"
+    if tenant_public_egress_ok(rule):
+        return "tenant-public-egress"
     # FS-310-HDS-040-SDS-010-SMS-170: an interface-pair transport accept is
     # permitted when CPM emits a complete isolated-transport authority proving
     # dedicated, non-host-facing, link-bound isolation (the transportAuthority

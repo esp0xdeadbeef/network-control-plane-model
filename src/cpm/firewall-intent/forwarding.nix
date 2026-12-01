@@ -356,6 +356,20 @@ else if role == "core" then
     # The prefixes come from the model: tenantPrefixOwners entries carry
     # { netName = <the relation from service>; owner = <lane> }, so a relation whose `to`
     # is external authorizes exactly its own network prefixes here.
+    #
+    # THE RULE CARRIES ITS RELATION. FS-310-HDS-040-SDS-010-SMS-170 requires every
+    # emitted rule to trace to a forwarding-model record, and an `intent.kind` label
+    # is not that record. This rule used to say only `source =
+    # communicationContract.relations`, so the origin scan had nothing to check it
+    # against and (correctly) called it CPM-invented -- eight of them on
+    # site-a-nixos-core-bgp-uplink-isp-b in the HAT fixture:
+    #
+    #   FAIL FS-310-HDS-040-SDS-010-SMS-170: CPM-invented forwarding rule missing
+    #   forwarding-model origin: ens82->ens81
+    #
+    # So each rule names the relation (`relationId`), its tenant, and echoes the
+    # relation's own `from`/`to` record. The pair (relation, owned prefix) is now the
+    # authority the scan can hold the rule to.
     tenantPublicEgressRules =
       let
         verdicts = import ../ControlModule/lib/verdicts.nix;
@@ -364,17 +378,24 @@ else if role == "core" then
             (attrsOrEmpty (relation.to or null)).kind or null == "external"
             && verdicts.relationPermits relation)
           (listOrEmpty siteRelations);
-        namesFor = relation:
-          let from = attrsOrEmpty (relation.from or null);
-          in lib.optional (builtins.isString (from.name or null)) from.name;
-        tenantNames = builtins.concatMap namesFor egressRelations;
-        sources = builtins.filter
-          (value:
-            builtins.isAttrs value
-            && builtins.elem (value.netName or null) tenantNames
-            && builtins.isString (value.dst or null)
-            && builtins.isInt (value.family or null))
-          (builtins.attrValues tenantPrefixOwners);
+        # One entry per (authorizing relation, owned prefix) pair. The prefix belongs
+        # to the relation's `from` tenant; a relation that names no tenant owns none.
+        egressTenantSources = builtins.concatMap (
+          relation:
+          let
+            from = attrsOrEmpty (relation.from or null);
+            tenantName = from.name or null;
+            ownedSources = builtins.filter (
+              value:
+              builtins.isAttrs value
+              && builtins.isString tenantName
+              && (value.netName or null) == tenantName
+              && builtins.isString (value.dst or null)
+              && builtins.isInt (value.family or null)
+            ) (builtins.attrValues tenantPrefixOwners);
+          in
+          map (source: { inherit relation source; }) ownedSources
+        ) egressRelations;
       in
       builtins.concatLists (
         map
@@ -383,18 +404,30 @@ else if role == "core" then
               map
                 (uplinkIface:
                   map
-                    (source: {
+                    (entry: {
                       action = "accept";
-                      intent = { kind = "tenant-public-egress"; source = "communicationContract.relations"; };
+                      intent = {
+                        kind = "tenant-public-egress";
+                        source = "communicationContract.relations";
+                        relationId = entry.relation.id or null;
+                        tenant = (attrsOrEmpty (entry.relation.from or null)).name or null;
+                        from = entry.relation.from or null;
+                        to = entry.relation.to or null;
+                      };
                       trafficType = "any";
                       matches = [ ];
                       fromInterface = transitIface.runtimeIfName;
                       toInterface = uplinkIface.runtimeIfName;
-                      sourcePrefixes = [ { inherit (source) family; prefix = source.dst; } ];
+                      sourcePrefixes = [
+                        {
+                          inherit (entry.source) family;
+                          prefix = entry.source.dst;
+                        }
+                      ];
                       comment = "allow-tenant-public-egress";
                       applyTcpMssClamp = false;
                     })
-                    sources)
+                    egressTenantSources)
                 uplinkInterfaces))
           transitInterfaces);
 
