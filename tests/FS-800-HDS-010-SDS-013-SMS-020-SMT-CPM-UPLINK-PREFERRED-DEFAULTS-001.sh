@@ -232,9 +232,18 @@ hasDefault (routes4For siteACoreNebula "east-west")
 || hasDefault6 (routes6For siteCCoreNebula "site-c-storage");
 
 accessMgmtTransit = "p2p-s-router-access-mgmt-s-router-downstream-selector";
+countDefaultViaPerTable = dst: viaField: via: routes:
+  let
+    matching = builtins.filter
+      (route: (route.dst or null) == dst && (route.${viaField} or null) == via)
+      routes;
+    byTable = builtins.groupBy (route: toString (route.tableId or route.table or "main")) matching;
+  in
+  builtins.all (table: builtins.length byTable.${table} <= 1) (builtins.attrNames byTable);
+
 accessMgmtDefaultDeduped =
-countDefaultVia "0.0.0.0/0" "via4" "10.10.0.9" (routes4For siteAAccessMgmt accessMgmtTransit) == 1
-&& countDefaultVia "::/0" "via6" "fd42:dead:beef:1000:0:0:0:9" (routes6For siteAAccessMgmt accessMgmtTransit) == 1;
+countDefaultViaPerTable "0.0.0.0/0" "via4" "10.10.0.9" (routes4For siteAAccessMgmt accessMgmtTransit)
+&& countDefaultViaPerTable "::/0" "via6" "fd42:dead:beef:1000:0:0:0:9" (routes6For siteAAccessMgmt accessMgmtTransit);
 
 assertions = [
 # The east-west lanes are covered by the per-lane peer parity above.

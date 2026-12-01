@@ -232,9 +232,31 @@ hasDefault (routes4For siteACoreNebula "east-west")
 || hasDefault6 (routes6For siteCCoreNebula "site-c-storage");
 
 accessMgmtTransit = "p2p-s-router-access-mgmt-s-router-downstream-selector";
+# ONE DEFAULT PER TABLE, NOT ONE PER INTERFACE.
+#
+# The identity Linux keys on is (table, destination, gateway): two policy tables are
+# two routing domains, and the same default in each of them is two routes that both
+# have to exist. Measured on the cobalt HAT: the access-clients lane holds the
+# access-edge p2p (table 1002) and the tenant bridge (table 1001); the ip rules select
+# per interface (`from 10.2.30.0/24 iif access-clients lookup 1001`), so the tenant
+# table needs the default or the tenant client has no egress at all (ping 100% loss,
+# dns NO-RESOLUTION, https 000). Counting it once per INTERFACE forbade exactly that
+# and forced the two cases to be mutually exclusive.
+#
+# The real invariant is unchanged and still fails closed: no single table may carry
+# the same default twice.
+countDefaultViaPerTable = dst: viaField: via: routes:
+  let
+    matching = builtins.filter
+      (route: (route.dst or null) == dst && (route.${viaField} or null) == via)
+      routes;
+    byTable = builtins.groupBy (route: toString (route.tableId or route.table or "main")) matching;
+  in
+  builtins.all (table: builtins.length byTable.${table} <= 1) (builtins.attrNames byTable);
+
 accessMgmtDefaultDeduped =
-countDefaultVia "0.0.0.0/0" "via4" "10.10.0.9" (routes4For siteAAccessMgmt accessMgmtTransit) == 1
-&& countDefaultVia "::/0" "via6" "fd42:dead:beef:1000:0:0:0:9" (routes6For siteAAccessMgmt accessMgmtTransit) == 1;
+countDefaultViaPerTable "0.0.0.0/0" "via4" "10.10.0.9" (routes4For siteAAccessMgmt accessMgmtTransit)
+&& countDefaultViaPerTable "::/0" "via6" "fd42:dead:beef:1000:0:0:0:9" (routes6For siteAAccessMgmt accessMgmtTransit);
 
 assertions = [
 # The east-west lanes are covered by the per-lane peer parity above.

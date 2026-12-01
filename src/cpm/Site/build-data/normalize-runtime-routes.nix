@@ -810,8 +810,10 @@ let
       target
       // {
         effectiveRuntimeRealization = effective // {
-          interfaces = addPolicyRoutingAllocations target (
-            projectLaneDefaults target (appendPostInitialComplements target interfaces)
+          interfaces = projectLaneDefaultsAcrossTables target (
+            addPolicyRoutingAllocations target (
+              projectLaneDefaults target (appendPostInitialComplements target interfaces)
+            )
           );
         };
       }
@@ -1044,6 +1046,7 @@ in
 {
   inherit
     addPolicyRoutingAllocationsToTarget
+    projectLaneDefaultsAcrossTables
     classifyRoutePurpose
     normalizeRuntimeTargetRoutes
     normalizeRuntimeTargetRoutesAfterPolicyComplements
