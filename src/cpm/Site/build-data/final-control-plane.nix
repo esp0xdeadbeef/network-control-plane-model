@@ -521,12 +521,71 @@ let
       targetDns = common.attrsOrEmpty (services.dns or null);
       roles = common.attrsOrEmpty (targetDns.roles or null);
       recursionRole = common.attrsOrEmpty (roles.recursion or null);
+      # FS-540-HDS-010-SDS-010-SMS-020: THE EXEMPTION IS FOR A CORE THAT OWNS AN
+      # EXIT, NOT FOR EVERY CORE WITH A FORWARDER.
+      #
+      # The requirement is scoped to a resolver that owns a MODELLED EGRESS
+      # SURFACE, and says that one binds through that exit. A resolver that owns
+      # none must bind its own modelled service identity instead, because leaving
+      # the source unbound lets the query leave from whichever fabric address the
+      # default route selects. The cobalt case this rule came from had an exit
+      # (`wan`); a core with forwarders and no exit at all is the other case.
+      hasModelledExit =
+        common.listOrEmpty (target.egressIntent.uplinks or null) != [ ]
+        || common.listOrEmpty (target.egressIntent.wanInterfaces or null) != [ ]
+        || (target.egressIntent.exit or false) == true;
       plain =
         (target.role or null) == "core"
         && common.listOrEmpty (targetDns.forwarders or null) != [ ]
-        && common.listOrEmpty (targetDns.upstreamResolvers or null) == [ ];
+        && common.listOrEmpty (targetDns.upstreamResolvers or null) == [ ]
+        && hasModelledExit;
+      # A core with a plain forwarder and NO modelled exit binds its own service
+      # identity: every interface that is not an exit/uplink surface, which is the
+      # address its upstream was authorized for. Leaving it empty is the leak the
+      # requirement names.
+      unpinned =
+        (target.role or null) == "core"
+        && common.listOrEmpty (targetDns.forwarders or null) != [ ]
+        && common.listOrEmpty (targetDns.upstreamResolvers or null) == [ ]
+        && !hasModelledExit;
+      identitySources =
+        let
+          effective = common.attrsOrEmpty (target.effectiveRuntimeRealization or null);
+          ifaces = common.attrsOrEmpty (effective.interfaces or null);
+          faceable =
+            iface:
+            let
+              cls = common.attrsOrEmpty (iface.interfaceClass or null);
+            in
+            !(cls.exitFacing or false) && !(cls.uplinkLane or false);
+          # A source address is a bare address: the modelled interface carries a
+          # prefix, the resolver binds the address.
+          bare =
+            addr:
+            let
+              parts = builtins.filter builtins.isString (builtins.split "/" addr);
+            in
+            if parts == [ ] then addr else builtins.head parts;
+          addressesOf =
+            iface:
+            builtins.filter
+              (addr: addr != "127.0.0.1" && addr != "::1")
+              (map bare (builtins.filter builtins.isString [ (iface.addr4 or null) (iface.addr6 or null) ]));
+        in
+        lib.unique (builtins.concatMap addressesOf (builtins.filter faceable (builtins.attrValues ifaces)));
     in
-    if !plain then
+    if unpinned then
+      target
+      // {
+        services = services // {
+          dns = targetDns
+            // {
+              outgoingInterfaces = identitySources;
+              roles = roles // { recursion = recursionRole // { outgoingInterfaces = identitySources; }; };
+            };
+        };
+      }
+    else if !plain then
       target
     else
       target
