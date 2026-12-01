@@ -8,6 +8,7 @@ let
     transitInterfaces
     coreInterfaces
     policyInterfaces
+    accessNodesForEndpoint
     serviceAccessNodes
     serviceNamesForEndpoint
     serviceRecords
@@ -100,9 +101,24 @@ let
     if (value.kind or null) != "external" then
       [ ]
     else
-      (listOrEmpty (value.uplinks or null))
-      ++ (if value ? name then [ value.name ] else [ ])
-      ++ (if (value.scope or null) != null then scopeUplinks value.scope else [ ]);
+      let
+        named =
+          (listOrEmpty (value.uplinks or null))
+          ++ (if value ? name then [ value.name ] else [ ])
+          ++ (if (value.scope or null) != null then scopeUplinks value.scope else [ ]);
+      in
+      # A SCOPE THAT NAMES NO LANE MEANS "THE SITE EGRESS", NOT "NO EGRESS". The
+      # cobalt intent grants allow-cobalt-clients-to-wan with
+      # to = { kind = "external"; scope = "core"; } -- no name, no uplinks -- and
+      # no lane is called "core" (they are wan/garnet/onyx/...), so the list was
+      # empty and no rule reached this router. An external endpoint means the
+      # internet by way of the modelled uplinks.
+      if named != [ ] then
+        named
+      else
+        uniqueStrings (
+          builtins.concatMap (iface: common.uplinks iface) (coreInterfaces ++ transitInterfaces)
+        );
 
   coreInterfacesFor =
     endpoint:
@@ -233,7 +249,7 @@ in
       toExternal = attrsOrEmpty (relation.to or null);
       fromIsNamedOverlay =
         (fromExternal.kind or null) == "external" && fromExternal ? name && !(fromExternal ? uplinks);
-      # FS-322: see upstream-selector-overlay-underlay.nix — an external `to`
+      # FS-322: see upstream-selector-overlay-underlay.nix -- an external `to`
       # names the WAN exit either by uplink list or by exit scope/name.
       toIsWanUplink =
         (toExternal.kind or null) == "external"
@@ -241,17 +257,41 @@ in
           builtins.isList (toExternal.uplinks or null)
           || builtins.isString (toExternal.scope or null)
         );
+      # THE SOURCE SIDE OF AN EGRESS GRANT IS NOT A CORE INTERFACE.
+      #
+      # `coreInterfacesFor from` is empty whenever the source is a service or a
+      # tenant -- only an `external` endpoint resolves there -- so an egress
+      # relation produced no rule at all on this router. Measured live:
+      #   grep -c allow-cobalt-clients-to-wan = 6 (policy), 1 (downstream-selector),
+      #   0 (upstream-selector), and the tenant packet died one hop before the NAT.
+      # The interfaces carrying the source lane are the policy interfaces whose
+      # lane access is one of the source endpoint access nodes.
+      fromIfaces =
+        let
+          core = coreInterfacesFor (relation.from or null);
+          # `serviceAccessNodes` only resolves SERVICE endpoints; a tenant source
+          # (cobalt-clients) resolved to [] and the rule was never built. The
+          # endpoint-aware helper knows tenants, tenant sets and services.
+          accessNodes = accessNodesForEndpoint (relation.from or null);
+          byAccess = builtins.filter
+            (iface: builtins.elem (common.laneAccess iface) accessNodes)
+            policyInterfaces;
+        in
+        if core != [ ] then core else byAccess;
     in
     if
       !(verdicts.relationPermits relation)
-      || (relation.trafficType or "any") == "any"
+      # AN `any`-TRAFFIC EGRESS GRANT IS STILL AN EGRESS GRANT.
+      #
+      # Skipping every "any" relation here is why allow-cobalt-clients-to-wan
+      # (trafficType "any", to = external/core) produced no rule on this router
+      # while policy had 6 and the downstream selector 1: the tenant packet was
+      # dropped one hop before the NAT that would have made it work.
       || (fromIsNamedOverlay && toIsWanUplink)
     then
       [ ]
     else
-      pairRules relation (coreInterfacesFor (relation.from or null)) (coreInterfacesFor (
-        relation.to or null
-      )) { };
+      pairRules relation fromIfaces (coreInterfacesFor (relation.to or null)) { };
 
   overlayUnderlayTransitRule = import ./upstream-selector-overlay-underlay.nix {
     inherit
