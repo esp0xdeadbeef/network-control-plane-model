@@ -606,8 +606,10 @@ let
   # FS-540-HDS-010-SDS-010-SMS-045 D4: the modeled internal return path for the
   # fabric's p2p pool. Applied here, on the final tree, so the routes are in the
   # record the renderer consumes (the same reason stripCoreSourcePin lives here).
-  addFabricHostRoutes = import ../../ControlModule/runtime-targets/fabric-host-routes.nix {
+  addFabricHostRoutes = (import ../../ControlModule/runtime-targets/fabric-host-routes.nix {
     inherit lib ipam;
+  }) {
+    runtimeTargets = runtimeTargetsAddressed;
   };
   runtimeTargetsWithFabricRoutes = builtins.mapAttrs
     (_name: target: addFabricHostRoutes.addRoutes target)
