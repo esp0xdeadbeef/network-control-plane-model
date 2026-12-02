@@ -172,10 +172,18 @@ let
     else
       builtins.concatStringsSep ":" (map builtins.toString replaced);
 
+  # WHO CARRIES THE RETURN PATH: the core that terminates the fabric. FS-540-045 D4
+  # is about the resolver's replies, so the route set belongs on the node that
+  # answers -- installing it on every hop would need a direction fact the model
+  # does not carry, and a misdirected /32 beats a connected /31.
+  #
+  # The surface is the modeled fabric interface (not the exit, not the WAN): the
+  # core reaches every other node's attachment through it.
   isExitLane =
     iface:
     (iface.sourceKind or null) == "p2p"
-    && ((attrsOrEmpty (iface.interfaceClass or null)).uplinkLane or false);
+    && ((attrsOrEmpty (iface.interfaceClass or null)).fabricFacing or false)
+    && !((attrsOrEmpty (iface.interfaceClass or null)).exitFacing or false);
 
   exitLaneIfaces = target: builtins.filter isExitLane (builtins.attrValues (interfacesOf target));
 
@@ -215,7 +223,7 @@ let
         (ifName: isExitLane (attrsOrEmpty (interfaces.${ifName} or null)))
         (builtins.attrNames interfaces);
     in
-    if exitNames == [ ] then
+    if (target.role or null) != "core" || exitNames == [ ] then
       target
     else
       target
