@@ -572,12 +572,24 @@ let
         builtins.any
           (family: builtins.any (route: builtins.isAttrs route && (route.dst or null) == defaultDst family) (routesOfFamily family iface))
           [ 4 6 ];
+      laneUplinkOf = iface: (attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null)).uplink or null;
+      # A MULTI-EXIT LANE HAS ONE TABLE PER EXIT, AND THE INTERFACE NAMES ITS EXIT.
+      #
+      # `access-clients` is carried by two interfaces on the policy point, one per
+      # uplink (the garnet overlay and the wan). Electing a single table for the
+      # whole lane is wrong there: each of those interfaces selects the table ITS
+      # exit default is installed into, and the lane record already carries the
+      # uplink that says which. The match is (access, uplink) when the interface
+      # declares an uplink, (access) otherwise.
       laneDefaultTables =
-        access:
+        access: uplink:
         lib.unique (
           map (ifName: (attrsOrEmpty (allocations.${ifName} or null)).tableId)
             (builtins.filter (
-              ifName: laneAccessOf interfaces.${ifName} == access && hasLaneDefault interfaces.${ifName}
+              ifName:
+              laneAccessOf interfaces.${ifName} == access
+              && hasLaneDefault interfaces.${ifName}
+              && (uplink == null || laneUplinkOf interfaces.${ifName} == uplink)
             ) (builtins.attrNames interfaces))
         );
       laneWithTableId =
@@ -586,7 +598,8 @@ let
           lane = attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
           alloc = attrsOrEmpty (allocations.${ifName} or null);
           ownTable = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
-          defaultTables = laneDefaultTables (lane.access or null);
+          laneUplink = if builtins.isString (lane.uplink or null) then lane.uplink else null;
+          defaultTables = laneDefaultTables (lane.access or null) laneUplink;
           tableId = if builtins.length defaultTables == 1 then builtins.head defaultTables else ownTable;
           laneHasNoExitDefault = builtins.isString (lane.access or null) && defaultTables == [ ];
         in
