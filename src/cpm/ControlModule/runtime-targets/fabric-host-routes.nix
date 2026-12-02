@@ -128,10 +128,24 @@ let
                 let
                   value = if family == 4 then (iface.addr4 or null) else (iface.addr6 or null);
                   parsed = if builtins.isString value then splitCidr value else null;
+                  # BOTH ENDS OF THE LINK ARE FABRIC HOSTS.
+                  #
+                  # The interface carries one address of the /31 (or /127); the
+                  # other end belongs to the peer and is just as routable a
+                  # return address. Taking only the interface's own address left
+                  # exactly the peer out of the set:
+                  #
+                  #   measured on the cobalt model: the core's fabric routes held
+                  #   10.1.0.3, .5, .7 ... .41, .43 (the odd ends of every /31)
+                  #   and NOT 10.1.0.40 -- the address the policy node's DNS
+                  #   query actually comes from.
+                  peer = if parsed == null then null else peerAddress family value;
+                  hosts = if parsed == null then [ ] else [ parsed.addr ] ++ lib.optional (peer != null) peer;
                 in
-                lib.optional
-                  ((iface.sourceKind or null) == "p2p" && parsed != null && (isV6 parsed.addr == (family == 6)))
-                  parsed.addr
+                if (iface.sourceKind or null) == "p2p" then
+                  builtins.filter (addr: isV6 addr == (family == 6)) hosts
+                else
+                  [ ]
               )
               (builtins.attrValues (interfacesOf target))
           )
