@@ -588,8 +588,33 @@ let
           ownTable = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
           defaultTables = laneDefaultTables (lane.access or null);
           tableId = if builtins.length defaultTables == 1 then builtins.head defaultTables else ownTable;
+          laneHasNoExitDefault = builtins.isString (lane.access or null) && defaultTables == [ ];
         in
-        if lane == { } || !(builtins.isInt tableId) || lane ? tableId then
+        if lane == { } then
+          iface
+        else if laneHasNoExitDefault then
+          # A LANE WITH NO EXIT DEFAULT IS NOT A POLICY-Routing SCOPE.
+          #
+          # FS-315-HDS-010-SDS-010-SMS-020: "Emit one occurrence for every
+          # authorized relation and NO occurrence for an unassigned or sibling
+          # lane." A tenant bridge on a VPN core carries the tenant but selects no
+          # exit -- there is no default in its lane on that target -- so publishing
+          # a table for it announces a scope with nothing off-scope to reach. The
+          # renderer refuses that (correctly), and the declaration says so instead
+          # of leaving it to be re-derived:
+          #
+          #   lane 'core-vpn-garnet-cobalt' on interface 'tenant-cobalt-iot-srv'
+          #   publishes tableId 1003, but no modeled canonical route installs a
+          #   default in a lane on 'core-vpn-garnet-cobalt'
+          #
+          # Measured on the cobalt HAT render, 2026-12-02.
+          iface
+          // {
+            backingRef = (attrsOrEmpty (iface.backingRef or null)) // {
+              lane = lane // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; };
+            };
+          }
+        else if !(builtins.isInt tableId) || lane ? tableId then
           iface
         else
           iface
