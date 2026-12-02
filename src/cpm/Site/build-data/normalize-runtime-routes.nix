@@ -999,8 +999,9 @@ let
               && allocOf ifaces.${n} != myAlloc
               # EVERY TABLE THE LANE OWNS AND A RULE SELECTS NEEDS THE
               # OCCURRENCE: the tenant bridge, and the access-edge p2p that
-              # carries the same lane into the selector. FS-315-HDS-010-SDS-010-
-              # SMS-020 requires "one occurrence for every authorized relation
+              # carries the same lane into the selector.
+              # FS-315-HDS-010-SDS-010-SMS-020 requires "one occurrence for
+              # every authorized relation
               # and no occurrence for an unassigned or sibling lane" and permits
               # "the same destination in different tables only when each
               # occurrence has an explicit owner, relation, and lane" -- which is

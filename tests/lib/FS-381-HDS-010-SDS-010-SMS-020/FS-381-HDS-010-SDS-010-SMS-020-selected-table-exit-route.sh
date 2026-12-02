@@ -178,8 +178,8 @@ for fixture in "${fixtures[@]}"; do
   #
   # Per-lane tables on `policy` and the selectors are correct and are NOT
   # splits: each lane has its own rule, and 1a makes its default reachable.
-  # A lane default is an OCCURRENCE, not the interface's own slot: FS-315-
-  # HDS-010-SDS-010-SMS-020 requires "one occurrence for every authorized
+  # A lane default is an OCCURRENCE, not the interface's own slot.
+  # FS-315-HDS-010-SDS-010-SMS-020 requires "one occurrence for every authorized
   # relation", and FS-381-HDS-010-SDS-010-SMS-020 asks that "a routing table
   # selected for a source scope by a modeled rule" carry the next hop. The rule
   # that selects a lane's table is the allocation of an interface carrying that
