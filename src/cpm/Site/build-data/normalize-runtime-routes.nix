@@ -550,12 +550,44 @@ let
       # lane image shared by several interfaces has several explicit occurrences,
       # one per table it owns, and electing a single table for the lane from
       # another interface's default is the sibling-table move FS-315 forbids.
+      # THE LANE TABLE IS ONE MODEL FACT, NOT ONE PER INTERFACE.
+      #
+      # FS-310-HDS-010-SDS-010-SMS-120 publishes the table the LANE selects
+      # (`backingRef.lane.tableId`); a renderer installs the lane routes in it and
+      # builds the ip rule from it. Stamping each interface own positional slot
+      # published several tables for ONE lane on one target (tenant bridge 1001,
+      # access-edge p2p 1002) while the lane exit default lived in only one of
+      # them, so the interface whose slot did not hold the default selected a
+      # table with no path off the scope -- the 2026-11-21 cobalt shape.
+      #
+      # The lane table is the table an interface carrying THIS lane on this target
+      # installs its default into. FS-315-HDS-010-SDS-010-SMS-020 is not violated:
+      # nothing is copied between tables, the lane is given the table its own
+      # default already names. A multi-exit lane whose defaults disagree keeps the
+      # per-interface slot, which is the previous behaviour.
+      laneAccessOf = iface: (attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null)).access or null;
+      routesOfFamily = family: iface: listOrEmpty ((attrsOrEmpty (iface.routes or null))."ipv${toString family}" or null);
+      hasLaneDefault =
+        iface:
+        builtins.any
+          (family: builtins.any (route: builtins.isAttrs route && (route.dst or null) == defaultDst family) (routesOfFamily family iface))
+          [ 4 6 ];
+      laneDefaultTables =
+        access:
+        lib.unique (
+          map (ifName: (attrsOrEmpty (allocations.${ifName} or null)).tableId)
+            (builtins.filter (
+              ifName: laneAccessOf interfaces.${ifName} == access && hasLaneDefault interfaces.${ifName}
+            ) (builtins.attrNames interfaces))
+        );
       laneWithTableId =
         ifName: iface:
         let
           lane = attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
           alloc = attrsOrEmpty (allocations.${ifName} or null);
-          tableId = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
+          ownTable = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
+          defaultTables = laneDefaultTables (lane.access or null);
+          tableId = if builtins.length defaultTables == 1 then builtins.head defaultTables else ownTable;
         in
         if lane == { } || !(builtins.isInt tableId) || lane ? tableId then
           iface
