@@ -65,42 +65,53 @@ let
       0
       (lib.stringToCharacters value);
 
-  numericAddress =
+  # Nix integers are 64-bit, so an address is compared as its parts: four
+  # octets for IPv4, eight hextets for IPv6. This also keeps the comparison away
+  # from a 128-bit fold, which overflows.
+  addressParts =
     family: addr:
     if family == 4 then
       let
         octets = map builtins.fromJSON (builtins.filter builtins.isString (builtins.split "[.]" addr));
       in
-      if builtins.length octets != 4 then
-        null
-      else
-        builtins.foldl' (acc: octet: acc * 256 + octet) 0 octets
+      if builtins.length octets == 4 then octets else null
     else
       let
         hextets = map hexToInt (builtins.filter builtins.isString (builtins.split ":" addr));
       in
-      if builtins.length hextets != 8 then
-        null
-      else
-        builtins.foldl' (acc: hextet: acc * 65536 + hextet) 0 hextets;
+      if builtins.length hextets == 8 then hextets else null;
 
-  blockSize = prefixLen: exp: builtins.foldl' (acc: _: acc * 2) 1 (builtins.genList (i: i) exp);
+  prefixParts = family: cidr: splitCidr cidr;
+
+  # Elementwise comparison of the first `count` parts, then a masked partial part
+  # when the prefix does not end on a boundary.
+  containsParts =
+    count: partialMask: base: candidate:
+    builtins.all (index: builtins.elemAt base index == builtins.elemAt candidate index) (lib.genList (i: i) count)
+    && (
+      if partialMask == 0 then
+        true
+      else
+        lib.mod (builtins.elemAt base count) partialMask == lib.mod (builtins.elemAt candidate count) partialMask
+    );
 
   prefixContains =
     family: cidr: addr:
     let
-      parsed = splitCidr cidr;
-      prefixBase = if parsed == null then null else numericAddress family parsed.addr;
-      candidate = numericAddress family addr;
-      bits = if family == 4 then 32 else 128;
+      parsed = prefixParts family cidr;
+      base = if parsed == null then null else addressParts family parsed.addr;
+      candidate = addressParts family addr;
+      bitsPer = if family == 4 then 8 else 16;
+      fullParts = if parsed == null then 0 else builtins.div parsed.prefixLen bitsPer;
+      remainder = if parsed == null then 0 else lib.mod parsed.prefixLen bitsPer;
+      partialMask = if remainder == 0 then 0 else builtins.foldl' (acc: _: acc * 2) 1 (lib.genList (i: i) (bitsPer - remainder));
     in
     parsed != null
-    && prefixBase != null
+    && base != null
     && candidate != null
     && parsed.prefixLen >= 0
-    && parsed.prefixLen <= bits
-    && builtins.div prefixBase (blockSize parsed.prefixLen (bits - parsed.prefixLen))
-    == builtins.div candidate (blockSize parsed.prefixLen (bits - parsed.prefixLen));
+    && parsed.prefixLen <= (if family == 4 then 32 else 128)
+    && containsParts fullParts partialMask base candidate;
 
   # The p2p host addresses of EVERY target, per family: the realization's own
   # allocated facts. The loopback pool is not repeated here.
@@ -142,36 +153,24 @@ let
           (builtins.attrValues (interfacesOf target))
       );
 
+  # The on-link peer of a /31 (IPv4) or /127 (IPv6): the other end of the same
+  # link, differing in the last bit.
   peerAddress =
     family: cidr:
     let
       parsed = if builtins.isString cidr then splitCidr cidr else null;
       expected = if family == 4 then 31 else 127;
-      addrInt = if parsed == null || parsed.prefixLen != expected then null else numericAddress family parsed.addr;
+      parts = if parsed == null || parsed.prefixLen != expected then null else addressParts family parsed.addr;
+      last = if parts == null then null else builtins.elemAt parts (if family == 4 then 3 else 7);
+      peerLast = if last == null then null else if lib.mod last 2 == 0 then last + 1 else last - 1;
+      replaced = if parts == null then null else lib.take (if family == 4 then 3 else 7) parts ++ [ peerLast ];
     in
-    if addrInt == null then
+    if replaced == null then
       null
     else if family == 4 then
-      let
-        peerInt = if lib.mod addrInt 2 == 0 then addrInt + 1 else addrInt - 1;
-      in
-      builtins.concatStringsSep "." [
-        (builtins.toString (builtins.div peerInt (256 * 256 * 256)))
-        (builtins.toString (builtins.div (lib.mod peerInt (256 * 256 * 256)) (256 * 256)))
-        (builtins.toString (builtins.div (lib.mod peerInt (256 * 256)) 256))
-        (builtins.toString (lib.mod peerInt 256))
-      ]
+      builtins.concatStringsSep "." (map builtins.toString replaced)
     else
-      let
-        hextets = lib.genList
-          (index: builtins.div addrInt (builtins.foldl' (acc: _: acc * 65536) 1 (lib.genList (i: i) (7 - index))))
-          8;
-        lastHextet = lib.mod addrInt 65536;
-        peerHextet = if lib.mod lastHextet 2 == 0 then lastHextet + 1 else lastHextet - 1;
-      in
-      builtins.concatStringsSep ":" (
-        map builtins.toString (lib.take 7 hextets) ++ [ (builtins.toString peerHextet) ]
-      );
+      builtins.concatStringsSep ":" (map builtins.toString replaced);
 
   isExitLane =
     iface:
