@@ -179,10 +179,15 @@ let
   #
   # The surface is the modeled fabric interface (not the exit, not the WAN): the
   # core reaches every other node's attachment through it.
+  # `coreFacing` is the modeled fact for "this interface faces the rest of the
+  # fabric" (taxonomy.nix: the uplink lane, or an upstream-selector's backhaul).
+  # Measured on the cobalt core: its p2p interface carries
+  # `{ coreFacing = true; fabricFacing = false; exitFacing = false; }`, so keying
+  # on `fabricFacing` selected nothing.
   isExitLane =
     iface:
     (iface.sourceKind or null) == "p2p"
-    && ((attrsOrEmpty (iface.interfaceClass or null)).fabricFacing or false)
+    && ((attrsOrEmpty (iface.interfaceClass or null)).coreFacing or false)
     && !((attrsOrEmpty (iface.interfaceClass or null)).exitFacing or false);
 
   exitLaneIfaces = target: builtins.filter isExitLane (builtins.attrValues (interfacesOf target));
