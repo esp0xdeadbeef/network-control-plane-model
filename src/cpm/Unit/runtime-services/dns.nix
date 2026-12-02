@@ -329,7 +329,25 @@ in
           // lib.optionalAttrs (upstreamResolvers != [ ]) { inherit upstreamResolvers; }
           // lib.optionalAttrs (recursionMode != null) { inherit recursionMode; }
           // lib.optionalAttrs strictEgress { inherit strictEgress; }
+          # THE PROVIDER DNS FILE IS PUBLISHED, NOT ONLY CONSULTED.
+          #
+          # `hasUpstream` above already counts `dns.dnsFile` when it decides
+          # `strictEgress`, but the field never reached the published record, so
+          # a renderer could not see the upstream its own strict-egress posture
+          # was justified by. The NixOS DNS renderer then failed closed on a
+          # cobalt bundle that DID declare a provider DNS file:
+          #
+          #   DNS_RENDERER_CONTRACT_DIVERGENCE: forwarding mode lacks one
+          #   dual-stack named-core resolver, one registered upstream, or a
+          #   provider DNS file
+          #
+          # A fact that decides a gate has to be in the artifact the gate's
+          # consumer reads. FS-540-045 accepts the provider DNS file as one of
+          # the three forwarding upstream forms.
           // lib.optionalAttrs (registeredUpstreams != [ ]) { inherit registeredUpstreams; }
+          // lib.optionalAttrs (builtins.isString (dns.dnsFile or null) && dns.dnsFile != "") {
+            inherit (dns) dnsFile;
+          }
           // lib.optionalAttrs (localForwardZones != [ ]) { inherit localForwardZones; }
           // lib.optionalAttrs (requesterPolicies != [ ]) { inherit requesterPolicies; }
           // lib.optionalAttrs (localOnlyPolicy != null) { inherit localOnlyPolicy; }
