@@ -814,8 +814,17 @@ let
       #   and the tenant got SERVFAIL for public names while local ones resolved.
       requesterIdentity =
         let
-          realization = attrsOrEmpty (accessTarget.effectiveRuntimeRealization or null);
-          loopback = attrsOrEmpty (realization.loopback or null);
+          # The unit publishes its loopback on the target record; the projection
+          # that names it `effectiveRuntimeRealization` only wraps `interfaces`.
+          # Reading one path only made this fact silently absent (measured: the
+          # access target carries 10.1.1.0/32 on lo, yet `requesterIdentity` came
+          # out empty and the resolver kept the tenant-bridge source).
+          realization = attrsOrEmpty (
+            accessTarget.effectiveRuntimeRealization
+            or accessTarget.runtimeRealization
+            or null
+          );
+          loopback = attrsOrEmpty (accessTarget.loopback or realization.loopback or null);
         in
         lib.unique (
           builtins.filter (a: a != "" && a != "127.0.0.1" && a != "::1") [

@@ -824,7 +824,13 @@ let
       # routable identity, not the host's stub.
       loopbackIdentitySources =
         let
-          loopback = attrsOrEmpty ((attrsOrEmpty (target.effectiveRuntimeRealization or null)).loopback or null);
+          # Same fact, same fallback chain as the binding: the unit publishes its
+          # loopback on the target record, and the `effectiveRuntimeRealization`
+          # projection only wraps `interfaces`.
+          realization = attrsOrEmpty (
+            target.effectiveRuntimeRealization or target.runtimeRealization or null
+          );
+          loopback = attrsOrEmpty (target.loopback or realization.loopback or null);
         in
         lib.unique (
           builtins.filter (addr: addr != "" && addr != "127.0.0.1" && addr != "::1") [
