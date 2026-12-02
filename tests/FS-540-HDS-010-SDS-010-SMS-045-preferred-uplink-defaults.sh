@@ -73,22 +73,10 @@ builtins.any
 && (route.${viaField} or null) == via)
 routes;
 
-# THE DEDUPLICATION INVARIANT IS PER TABLE, NOT PER INTERFACE.
-#
-# `ip route replace` keys on (table, destination, metric): the same next hop in
-# TWO tables is two routes and both are legitimate -- that is how one lane
-# default is published to every table the lane owns (FS-315-020: one explicit
-# occurrence per table). Counting by `via` alone on an interface condemned the
-# per-table occurrence and made the model unable to give a tenant table its
-# default while the gateway device carries the same next hop for the access
-# table. What must not happen is two records for one (table, destination, via).
-countDefaultVia = dst: viaField: via: tableId: routes:
+countDefaultVia = dst: viaField: via: routes:
 builtins.length (
 builtins.filter
-(route:
-  (route.dst or null) == dst
-  && (route.${viaField} or null) == via
-  && (route.tableId or null) == tableId)
+(route: (route.dst or null) == dst && (route.${viaField} or null) == via)
 routes
 );
 
@@ -244,23 +232,9 @@ hasDefault (routes4For siteACoreNebula "east-west")
 || hasDefault6 (routes6For siteCCoreNebula "site-c-storage");
 
 accessMgmtTransit = "p2p-s-router-access-mgmt-s-router-downstream-selector";
-accessMgmtDefaults =
-builtins.filter
-(route: (route.dst or null) == "0.0.0.0/0" || (route.dst or null) == "::/0")
-(routes4For siteAAccessMgmt accessMgmtTransit ++ routes6For siteAAccessMgmt accessMgmtTransit);
 accessMgmtDefaultDeduped =
-builtins.length (
-  builtins.attrNames (
-    builtins.listToAttrs (
-      map
-        (route: {
-          name = "${toString (route.tableId or 0)}|${route.dst}|${toString (route.via4 or route.via6)}";
-          value = true;
-        })
-        accessMgmtDefaults
-    )
-  )
-) == builtins.length accessMgmtDefaults;
+countDefaultVia "0.0.0.0/0" "via4" "10.10.0.9" (routes4For siteAAccessMgmt accessMgmtTransit) == 1
+&& countDefaultVia "::/0" "via6" "fd42:dead:beef:1000:0:0:0:9" (routes6For siteAAccessMgmt accessMgmtTransit) == 1;
 
 assertions = [
 # The east-west lanes are covered by the per-lane peer parity above.
