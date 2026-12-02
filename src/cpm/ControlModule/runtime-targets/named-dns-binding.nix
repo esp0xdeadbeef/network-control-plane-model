@@ -797,12 +797,52 @@ let
         // lib.optionalAttrs (builtins.any (address: builtins.match ".*:.*" address != null) endpoints) {
           ipv6 = builtins.head (builtins.filter (address: builtins.match ".*:.*" address != null) endpoints);
         };
+      # THE REQUESTER'S UPSTREAM QUERIES COME FROM ITS NODE-STABLE IDENTITY.
+      #
+      # FS-540-HDS-010-SDS-010-SMS-045 D1: the resolver's runtime identity is its
+      # node-stable service identity, and that identity keeps the modelled
+      # internal return path for the replies. The requester is given its own
+      # loopback service address by the model (measured: access-clients carries
+      # 10.1.1.0/32 on lo) and every hop routes those /32s, but the emitted
+      # `outgoingInterfaces` used to be either empty or the egress interface --
+      # so the query left from the tenant bridge and the core's answer was routed
+      # to an address the fabric does not carry:
+      #
+      #   measured 2026-12-02, cobalt HAT (host-side capture):
+      #     10.1.0.40 -> 10.1.1.8:53   reaches the core; the core answers
+      #     10.1.1.8  -> 10.1.0.40:53  reply leaves by cor-wan-eca (the WAN)
+      #   and the tenant got SERVFAIL for public names while local ones resolved.
+      requesterIdentity =
+        let
+          # The unit publishes its loopback on the target record; the projection
+          # that names it `effectiveRuntimeRealization` only wraps `interfaces`.
+          # Reading one path only made this fact silently absent (measured: the
+          # access target carries 10.1.1.0/32 on lo, yet `requesterIdentity` came
+          # out empty and the resolver kept the tenant-bridge source).
+          realization = attrsOrEmpty (
+            accessTarget.effectiveRuntimeRealization
+            or accessTarget.runtimeRealization
+            or null
+          );
+          loopback = attrsOrEmpty (accessTarget.loopback or realization.loopback or null);
+        in
+        lib.unique (
+          builtins.filter (a: a != "" && a != "127.0.0.1" && a != "::1") [
+            (stripPrefixLength (loopback.addr4 or loopback.ipv4 or ""))
+            (stripPrefixLength (loopback.addr6 or loopback.ipv6 or ""))
+          ]
+        );
       boundAccess = bindRequesterInterfaces {
         target = mergeDns accessTarget {
           forwarders = uniqueStrings (
             listOrEmpty (accessDns.forwarders or null) ++ endpoints
           );
           recursionMode = "forwarding";
+          # Only when the model actually gave the requester an identity: an empty
+          # list falls through to the previous behaviour instead of unbinding the
+          # source.
+          outgoingInterfaces = requesterIdentity;
+          roles.recursion.outgoingInterfaces = requesterIdentity;
           upstreamResolvers =
             listOrEmpty (accessDns.upstreamResolvers or null)
             ++ [
