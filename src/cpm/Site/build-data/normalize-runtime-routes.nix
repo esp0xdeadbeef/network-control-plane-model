@@ -581,6 +581,11 @@ let
       # exit default is installed into, and the lane record already carries the
       # uplink that says which. The match is (access, uplink) when the interface
       # declares an uplink, (access) otherwise.
+      hasLaneDefaultFamily =
+        family: iface:
+        builtins.any
+          (route: builtins.isAttrs route && (route.dst or null) == defaultDst family)
+          (routesOfFamily family iface);
       laneDefaultTables =
         access: uplink:
         lib.unique (
@@ -592,6 +597,37 @@ let
               && (uplink == null || laneUplinkOf interfaces.${ifName} == uplink)
             ) (builtins.attrNames interfaces))
         );
+      # ONE EXIT CAN EXIST FOR ONE ADDRESS FAMILY AND NOT THE OTHER.
+      #
+      # The lane default complement is derived per family, and a lane that has no
+      # peer default for a family gets none (policy-lane-defaults.nix returns null,
+      # correctly). Measured on the cobalt HAT bundle, 2026-12-02: the
+      # access-clients uplink tables on the upstream selector carry an IPv6
+      # default and no IPv4 default, so a single family-agnostic lane table is
+      # wrong for one of the two rules:
+      #
+      #   lane 'access-clients' on '...--uplink-garnet' publishes tableId 1005,
+      #   but the modeled canonical routes for that lane install 1001,1002
+      #
+      # FS-540-045 keeps family cardinality independent, so the lane publishes the
+      # table it selects PER FAMILY, and null means "no exit for this family, no
+      # rule".
+      laneDefaultTablesFor =
+        family: access: uplink:
+        lib.unique (
+          map (ifName: (attrsOrEmpty (allocations.${ifName} or null)).tableId)
+            (builtins.filter (
+              ifName:
+              laneAccessOf interfaces.${ifName} == access
+              && hasLaneDefaultFamily family interfaces.${ifName}
+              && (uplink == null || laneUplinkOf interfaces.${ifName} == uplink)
+            ) (builtins.attrNames interfaces))
+        );
+      familyTable = family: access: uplink:
+        let
+          tables = laneDefaultTablesFor family access uplink;
+        in
+        if builtins.length tables == 1 then builtins.head tables else null;
       laneWithTableId =
         ifName: iface:
         let
@@ -601,7 +637,15 @@ let
           laneUplink = if builtins.isString (lane.uplink or null) then lane.uplink else null;
           defaultTables = laneDefaultTables (lane.access or null) laneUplink;
           tableId = if builtins.length defaultTables == 1 then builtins.head defaultTables else ownTable;
-          laneHasNoExitDefault = builtins.isString (lane.access or null) && defaultTables == [ ];
+          familyTableIds = {
+            "4" = familyTable 4 (lane.access or null) laneUplink;
+            "6" = familyTable 6 (lane.access or null) laneUplink;
+          };
+          laneHasNoExitDefault =
+            builtins.isString (lane.access or null)
+            && defaultTables == [ ]
+            && familyTableIds."4" == null
+            && familyTableIds."6" == null;
         in
         if lane == { } then
           iface
@@ -633,7 +677,11 @@ let
           iface
           // {
             backingRef = (attrsOrEmpty (iface.backingRef or null)) // {
-              lane = lane // { inherit tableId; };
+              lane = lane // { inherit tableId; } // {
+                # null = no exit for that family: the renderer must not build a
+                # rule for it (FS-540-045 family cardinality).
+                policyRoutingFamilyTable = familyTableIds;
+              };
             };
           };
     in
