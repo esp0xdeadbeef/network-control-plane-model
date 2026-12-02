@@ -724,7 +724,29 @@ let
           existingUpstreamResolvers
         else
           derivedUpstreamResolvers;
-      derivedForwarders = listenerPolicyForwarders;
+      # AN ITERATIVE RESOLVER GETS NO DERIVED FORWARDER.
+      #
+      # FS-540-HDS-010-SDS-010-SMS-045: "Add a public forwarder to iterative
+      # mode; both substrates surface DNS_RECURSION_MODE_INVALID and no fallback
+      # is used." The intent for the lab row says exactly this --
+      # `recursionMode = "iterative"` with the comment "No `forwarders` here.
+      # This resolver is modeled iterative" -- and the CPM still published
+      # `forwarders = [ "192.168.1.1" ]` for it, derived from the listener policy.
+      # The CLAB renderer then refused the whole render (correctly) and the row
+      # never materialized:
+      #
+      #   CLAB DNS DNS_RECURSION_MODE_INVALID: iterative mode contains a
+      #   forwarding or fallback source
+      #
+      # A forwarder the model did NOT declare is not added here. A forwarder the
+      # model DID declare beside iterative mode is still published, so the
+      # seeded negative keeps surfacing DNS_RECURSION_MODE_INVALID downstream.
+      recursionModeDeclared = if builtins.isString (existingDns.recursionMode or null) then existingDns.recursionMode else null;
+      derivedForwarders =
+        if recursionModeDeclared == "iterative" || recursionModeDeclared == "local-only" then
+          [ ]
+        else
+          listenerPolicyForwarders;
       forwarders =
         # AN EXPLICITLY DECLARED FORWARDER SURVIVES A DERIVED RESOLVER LIST.
         #
