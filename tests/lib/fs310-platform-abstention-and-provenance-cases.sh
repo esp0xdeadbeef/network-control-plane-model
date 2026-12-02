@@ -200,6 +200,13 @@ runtime_field_names = {
     "toInterface",
     "sourceInterface",
     "destinationInterface",
+    # providerDevice is the device the provider daemon creates, published beside
+    # the modelled interface identity so the renderer can bind the two instead of
+    # waiting for a name no daemon creates (FS-267-HDS-010-SDS-010-SMS-010). It
+    # is typed runtime/renderer handoff metadata -- the class SMS-150 permits --
+    # not platform grammar, and it is source-backed by the inventory
+    # (overlays.*.runtimeNodes.*.service.interface).
+    "providerDevice",
 }
 
 runtime_list_fields = {
