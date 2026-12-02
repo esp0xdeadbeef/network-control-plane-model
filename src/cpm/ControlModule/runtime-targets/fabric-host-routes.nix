@@ -85,14 +85,24 @@ let
 
   # Elementwise comparison of the first `count` parts, then a masked partial part
   # when the prefix does not end on a boundary.
+  # CONTAINMENT IS A DIVISION, NOT A MASK COMPARISON.
+  #
+  # The partial part has to fall in the same block: `div value blockSize` for the
+  # last element, where blockSize = 2^(bitsPer - remainder). Comparing `mod` was
+  # wrong: a /31 ends mid-octet, so 10.1.0.16/31 "contained" 10.1.0.40 because both
+  # are even -- and the host routes for the peer ends were silently dropped.
+  #
+  #   measured: p2pHostAddresses held 10.1.0.40 (the address the policy node's
+  #   DNS queries come from) while the core's emitted routes held only the odd
+  #   ends of every /31, so the reply still had no route.
   containsParts =
-    count: partialMask: base: candidate:
+    count: blockSize: base: candidate:
     builtins.all (index: builtins.elemAt base index == builtins.elemAt candidate index) (lib.genList (i: i) count)
     && (
-      if partialMask == 0 then
+      if blockSize <= 1 then
         true
       else
-        lib.mod (builtins.elemAt base count) partialMask == lib.mod (builtins.elemAt candidate count) partialMask
+        builtins.div (builtins.elemAt base count) blockSize == builtins.div (builtins.elemAt candidate count) blockSize
     );
 
   prefixContains =
@@ -104,14 +114,14 @@ let
       bitsPer = if family == 4 then 8 else 16;
       fullParts = if parsed == null then 0 else builtins.div parsed.prefixLen bitsPer;
       remainder = if parsed == null then 0 else lib.mod parsed.prefixLen bitsPer;
-      partialMask = if remainder == 0 then 0 else builtins.foldl' (acc: _: acc * 2) 1 (lib.genList (i: i) (bitsPer - remainder));
+      blockSize = if remainder == 0 then 1 else builtins.foldl' (acc: _: acc * 2) 1 (lib.genList (i: i) (bitsPer - remainder));
     in
     parsed != null
     && base != null
     && candidate != null
     && parsed.prefixLen >= 0
     && parsed.prefixLen <= (if family == 4 then 32 else 128)
-    && containsParts fullParts partialMask base candidate;
+    && containsParts fullParts blockSize base candidate;
 
   # The p2p host addresses of EVERY target, per family: the realization's own
   # allocated facts. The loopback pool is not repeated here.
