@@ -54,6 +54,17 @@ let
 
   isV6 = value: builtins.match ".*:.*" value != null;
 
+  # Nix has no hex literal parser, so map the one alphabet the renderer emits.
+  hexDigit = builtins.listToAttrs (
+    lib.imap0 (index: char: { name = char; value = index; }) (lib.stringToCharacters "0123456789abcdef")
+  );
+  hexToInt =
+    value:
+    builtins.foldl'
+      (acc: char: acc * 16 + (hexDigit.${lib.toLower char} or 0))
+      0
+      (lib.stringToCharacters value);
+
   numericAddress =
     family: addr:
     if family == 4 then
@@ -66,7 +77,7 @@ let
         builtins.foldl' (acc: octet: acc * 256 + octet) 0 octets
     else
       let
-        hextets = map (h: builtins.fromJSON ("0x" + h)) (builtins.filter builtins.isString (builtins.split ":" addr));
+        hextets = map hexToInt (builtins.filter builtins.isString (builtins.split ":" addr));
       in
       if builtins.length hextets != 8 then
         null
