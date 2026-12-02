@@ -542,14 +542,6 @@ let
       # facts; when it stopped doing that (correctly) the fixture failed closed
       # with "lane '...' carries no lane.tableId". The allocation is computed here
       # already -- publish it where the lane is.
-      #
-      # The table stays PER INTERFACE here, because FS-315-HDS-010-SDS-010-SMS-020
-      # makes the table an occurrence owner: "Assign every route to an explicit
-      # context table selected by modeled scope or lane", and "Destination
-      # equality is used as table or lane authority" is a failure condition. One
-      # lane image shared by several interfaces has several explicit occurrences,
-      # one per table it owns, and electing a single table for the lane from
-      # another interface's default is the sibling-table move FS-315 forbids.
       laneWithTableId =
         ifName: iface:
         let
@@ -844,9 +836,7 @@ let
       // {
         effectiveRuntimeRealization = effective // {
           interfaces = addPolicyRoutingAllocations target (
-            projectLaneDefaultsAcrossTables target (
-              projectLaneDefaults target (appendPostInitialComplements target interfaces)
-            )
+            projectLaneDefaults target (appendPostInitialComplements target interfaces)
           );
         };
       }
@@ -977,7 +967,7 @@ let
       routesOf =
         family: iface:
         listOrEmpty ((attrsOrEmpty (iface.routes or null))."ipv${toString family}" or null);
-      isDefault = r: builtins.isAttrs r && builtins.elem (r.dst or null) [ (defaultDst 4) (defaultDst 6) ];
+      isDefault = r: builtins.isAttrs r && builtins.elem (r.dst or null) [ "0.0.0.0/0" "::/0" ];
       alreadyStamped =
         family: tableId: iface:
         builtins.any
@@ -997,27 +987,12 @@ let
               && ((laneOf ifaces.${n}).access or null) == myAccess
               && allocOf ifaces.${n} != null
               && allocOf ifaces.${n} != myAlloc
-              # EVERY TABLE THE LANE OWNS AND A RULE SELECTS NEEDS THE
-              # OCCURRENCE: the tenant bridge, and the access-edge p2p that
-              # carries the same lane into the selector. FS-315-HDS-010-SDS-010-
-              # SMS-020 requires "one occurrence for every authorized relation
-              # and no occurrence for an unassigned or sibling lane" and permits
-              # "the same destination in different tables only when each
-              # occurrence has an explicit owner, relation, and lane" -- which is
-              # exactly what the copy carries below.
-              #
-              # Measured on the FS-540 row before this covered access-edge:
-              # lane 'access-dns' had its only default on the access-edge table
-              # (1002) while the access-edge interface on the downstream selector
-              # publishes table 1001 and the tenant bridge publishes 1001 on the
-              # access node; both rules selected a table with no default, which
-              # is the "client gets Network is unreachable" failure this
-              # projection exists for.
-              #
-              # access-uplink tables stay excluded: FS-540-045 rejects a second
-              # default there ("access-mgmt transit default routes must be
+              # Only a TENANT interface table needs the gateway default: it is the
+              # one whose sources the ip rules select and whose own gateway test
+              # cannot pass. Copying into peer access-uplink tables instead was
+              # rejected by FS-540-045 ("access-mgmt transit default routes must be
               # deduplicated").
-              && builtins.elem ((laneOf ifaces.${n}).kind or null) [ "tenant" "access-edge" ])
+              && ((laneOf ifaces.${n}).kind or null) == "tenant")
             (builtins.attrNames ifaces);
           copies = builtins.concatMap
             (n:
