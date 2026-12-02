@@ -635,8 +635,9 @@ let
       # default and no IPv4 default, so a single family-agnostic lane table is
       # wrong for one of the two rules:
       #
-      #   lane 'access-clients' on '...--uplink-garnet' publishes tableId 1005,
-      #   but the modeled canonical routes for that lane install 1001,1002
+      #   lane 'access-clients' on the garnet egress interface publishes
+      #   tableId 1005, but the modeled canonical routes for that lane install
+      #   1001,1002
       #
       # FS-540-045 keeps family cardinality independent, so the lane publishes the
       # table it selects PER FAMILY, and null means "no exit for this family, no
