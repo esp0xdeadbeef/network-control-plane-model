@@ -98,12 +98,22 @@ flatten_defaults() {
            | map(select(. != null))) as $ruleTables
         | ($t.value.effectiveRuntimeRealization.interfaces // {}) | to_entries[] as $i
         | ($i.value.policyRoutingAllocation.tableId // null) as $tbl
+        | ($i.value.backingRef.lane.access // null) as $laneAccess
+        | ($t.value.effectiveRuntimeRealization.interfaces // {}) as $ifaces
+        | ([ $ifaces | to_entries[]
+             | (.value.backingRef.lane.access // null) as $a
+             | (.value.policyRoutingAllocation.tableId // null) as $tbl2
+             | select($tbl2 != null and $a == $laneAccess)
+             | $tbl2 ] | unique) as $laneTables
         | [ ($i.value.routes.ipv4 // [] | .[] | {family: 4} + .),
             ($i.value.routes.ipv6 // [] | .[] | {family: 6} + .) ][]
         | select((.dst // "") == "0.0.0.0/0" or (.dst // "") == "::/0")
         | { target: $t.key
           , iface: $i.key
           , allocatedTable: $tbl
+          , laneAccess: $laneAccess
+          , laneTables: $laneTables
+          , routeLaneAccess: (.lane.access // null)
           , family: .family
           , table: (.tableId // $tbl)
           , selectionTable: $sel
@@ -168,10 +178,26 @@ for fixture in "${fixtures[@]}"; do
   #
   # Per-lane tables on `policy` and the selectors are correct and are NOT
   # splits: each lane has its own rule, and 1a makes its default reachable.
+  # A lane default is an OCCURRENCE, not the interface's own slot: FS-315-
+  # HDS-010-SDS-010-SMS-020 requires "one occurrence for every authorized
+  # relation", and FS-381-HDS-010-SDS-010-SMS-020 asks that "a routing table
+  # selected for a source scope by a modeled rule" carry the next hop. The rule
+  # that selects a lane's table is the allocation of an interface carrying that
+  # SAME lane on this target (the tenant bridge selects the tenant table even
+  # when the record carrying the gateway sits on the peer-link device). A table
+  # that no rule on the target selects is still a failure -- that is the
+  # 2026-11-21 cobalt shape this case exists for.
   unplaced="$(jq -r '
     .[]
-    | select(.table != null and .table != .allocatedTable)
-    | "\(.target): \(.dst) (family \(.family)) on \(.iface) is in table \(.table), but that interface allocates \(.allocatedTable)"
+    | select(.table != null)
+    | if (.routeLaneAccess // null) == null then
+        select(.table != .allocatedTable)
+        | "\(.target): \(.dst) (family \(.family)) on \(.iface) is in table \(.table), but that interface allocates \(.allocatedTable)"
+      else
+        (.table) as $t
+        | select((.laneTables | index($t)) == null)
+        | "\(.target): \(.dst) (family \(.family)) on \(.iface) is installed into table \(.table) for lane \"\(.routeLaneAccess)\", but no interface carrying that lane on this target selects that table (selects: \(.laneTables | join(", ") | if . == "" then "(none)" else . end))"
+      end
   ' "${defaults}")"
   coreSplit="$(jq -r '
     .control_plane_model.data[][] as $site
