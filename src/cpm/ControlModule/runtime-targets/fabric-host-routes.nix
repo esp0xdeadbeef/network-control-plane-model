@@ -201,7 +201,9 @@ let
     let
       effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
       interfaces = attrsOrEmpty (effective.interfaces or null);
-      exitNames = builtins.attrNames (builtins.filter isExitLane interfaces);
+      exitNames = builtins.filter
+        (ifName: isExitLane (attrsOrEmpty (interfaces.${ifName} or null)))
+        (builtins.attrNames interfaces);
     in
     if exitNames == [ ] then
       target
