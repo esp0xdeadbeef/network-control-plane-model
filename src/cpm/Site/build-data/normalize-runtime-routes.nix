@@ -565,7 +565,36 @@ let
       # nothing is copied between tables, the lane is given the table its own
       # default already names. A multi-exit lane whose defaults disagree keeps the
       # per-interface slot, which is the previous behaviour.
+      # A LANE HAS TWO MODELLED NAMES FOR THE SAME IDENTITY.
+      #
+      # The interface lane record names the ACCESS NODE (`access-clients`) and
+      # carries the access SCOPE beside it (`scope = "cobalt-clients"`). A route
+      # the forwarding model emits carries the SCOPE in `lane.access` (and its
+      # uplink list). Comparing one spelling to the other attributes a lane
+      # default to the wrong lane or to none at all -- measured on the cobalt HAT
+      # bundle, 2026-12-02: the upstream selector had two access-clients IPv4
+      # defaults and the IPv6 ones carried `lane.access = "cobalt-clients"`, so a
+      # lane whose exit was IPv6-only looked like it had no exit.
+      #
+      # The comparison therefore uses every modelled name a lane states, never a
+      # name parsed out of another one.
+      laneKeysOfRecord =
+        lane:
+        lib.unique (
+          builtins.filter (value: builtins.isString value && value != "") [
+            (lane.access or null)
+            (lane.scope or null)
+          ]
+        );
+      laneKeysOf = iface: laneKeysOfRecord (attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null));
       laneAccessOf = iface: (attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null)).access or null;
+      laneMatchesRouteLane =
+        iface: route:
+        let
+          routeLane = attrsOrEmpty (route.lane or null);
+          routeKeys = laneKeysOfRecord routeLane;
+        in
+        builtins.any (key: builtins.elem key routeKeys) (laneKeysOf iface);
       routesOfFamily = family: iface: listOrEmpty ((attrsOrEmpty (iface.routes or null))."ipv${toString family}" or null);
       hasLaneDefault =
         iface:
@@ -592,7 +621,7 @@ let
           map (ifName: (attrsOrEmpty (allocations.${ifName} or null)).tableId)
             (builtins.filter (
               ifName:
-              laneAccessOf interfaces.${ifName} == access
+              laneMatchesRouteLane interfaces.${ifName} { lane = { access = access; }; }
               && hasLaneDefault interfaces.${ifName}
               && (uplink == null || laneUplinkOf interfaces.${ifName} == uplink)
             ) (builtins.attrNames interfaces))
@@ -618,7 +647,7 @@ let
           map (ifName: (attrsOrEmpty (allocations.${ifName} or null)).tableId)
             (builtins.filter (
               ifName:
-              laneAccessOf interfaces.${ifName} == access
+              laneMatchesRouteLane interfaces.${ifName} { lane = { access = access; }; }
               && hasLaneDefaultFamily family interfaces.${ifName}
               && (uplink == null || laneUplinkOf interfaces.${ifName} == uplink)
             ) (builtins.attrNames interfaces))
