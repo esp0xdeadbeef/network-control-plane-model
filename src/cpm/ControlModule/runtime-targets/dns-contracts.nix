@@ -804,6 +804,34 @@ let
       # destinations, not listener identities, and putting them here made the
       # provider ACL advertise them (test-runtime-origin-dns-provider-allow-from,
       # FS-550).
+      # THE NODE-STABLE SERVICE IDENTITY IS A SOURCE, INCLUDING ITS LOOPBACK.
+      #
+      # `named-dns-binding` gives a resolver with
+      # `addressAuthority = "model-allocated-service-prefix"` the node's
+      # *loopback* service address as its identity (10.1.1.8 for the core,
+      # 10.1.1.0 for the access resolver), and the CPM publishes those as
+      # internal-reachability /32s on every hop. Sourcing the resolver's upstream
+      # queries from anything else makes the reply address one the fabric does not
+      # route:
+      #
+      #   measured 2026-12-02, cobalt HAT: access resolver sourced from 10.2.30.1
+      #   (the tenant bridge). The core answered, and the reply was sent out the
+      #   WAN because no hop has a route to the requester's fabric address -- the
+      #   access resolver's own queries died, and the tenant got SERVFAIL while
+      #   local names still resolved.
+      #
+      # 127.0.0.1/::1 are still excluded; a modelled loopback service address is a
+      # routable identity, not the host's stub.
+      loopbackIdentitySources =
+        let
+          loopback = attrsOrEmpty ((attrsOrEmpty (target.effectiveRuntimeRealization or null)).loopback or null);
+        in
+        lib.unique (
+          builtins.filter (addr: addr != "" && addr != "127.0.0.1" && addr != "::1") [
+            (stripPrefixLength (loopback.addr4 or ""))
+            (stripPrefixLength (loopback.addr6 or ""))
+          ]
+        );
       serviceIdentitySources =
         let
           ifaces = attrsOrEmpty ((attrsOrEmpty (target.effectiveRuntimeRealization or null)).interfaces or null);
@@ -826,7 +854,10 @@ let
             in
             !(cls.exitFacing or false) && !(cls.uplinkLane or false);
         in
-        lib.unique (builtins.concatMap addressesOf (builtins.filter faceable (builtins.attrValues ifaces)));
+        lib.unique (
+          loopbackIdentitySources
+          ++ builtins.concatMap addressesOf (builtins.filter faceable (builtins.attrValues ifaces))
+        );
       resolverIdentitySources =
         let
           advertised = builtins.filter (addr: addr != "127.0.0.1" && addr != "::1") listeners;
@@ -838,11 +869,27 @@ let
       # (`dns-services/facts.nix`: roleOutgoingInterfaces wins), so patching only the other one left
       # the HAT's resolver sending from its fabric address -- measured: outgoing-interface 10.1.0.16
       # while 10.0.2.3 is routed via wan as 192.0.2.102, so the query never left the box.
+      # A NAMED-CORE UPSTREAM PINS THE NODE-STABLE IDENTITY, NOT A TENANT LISTENER.
+      #
+      # `resolverIdentitySources` prefers the advertised listeners, which is right
+      # for a resolver whose upstream is reached from the interface it serves --
+      # but for a resolver bound to a modelled named-core resolver the identity on
+      # record (`addressAuthority = "model-allocated-service-prefix"`, FS-540-045
+      # D1) is the source that the fabric can route a reply back to. Measured on
+      # the cobalt HAT 2026-12-02: the tenant-bridge source made the core's answer
+      # leave by the WAN, and every public name failed while local names resolved.
+      hasNodeStableUpstream = builtins.any (
+        resolver:
+        (resolver.addressAuthority or null) == "model-allocated-service-prefix"
+        || (resolver.kind or null) == "named-core-resolver"
+      ) upstreamResolvers;
       recursionOutgoingInterfaces =
         if listOrEmpty (recursionRole.outgoingInterfaces or null) != [ ] then
           listOrEmpty (recursionRole.outgoingInterfaces or null)
         else if listOrEmpty (existingDns.outgoingInterfaces or null) != [ ] then
           listOrEmpty (existingDns.outgoingInterfaces or null)
+        else if upstreamResolvers != [ ] && hasNodeStableUpstream then
+          serviceIdentitySources
         else if upstreamResolvers != [ ] then
           resolverIdentitySources
         else
