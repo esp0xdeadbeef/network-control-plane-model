@@ -84,6 +84,22 @@ let
                 # in `interfaces` / `roles`), so the schema can validate it and a
                 # missing one fails closed upstream instead of being inferred
                 # downstream. Named projections, not a model dump.
+                # THE SERVICE CONTRACTS THIS TARGET PROVIDES.
+                #
+                # The named-projection rule below is why `facts` is gone; it is
+                # not a reason to drop a fact a renderer must map. A container's
+                # DNS relationship is exactly that: the access resolver forwards
+                # to the named core resolver, and the renderer builds unbound's
+                # forward-zone from it. Measured on the cobalt HAT, 2026-12-02:
+                # the CPM published
+                #   upstreamResolvers = [ { kind = "named-core-resolver"; ... } ]
+                # for the access target, the canonical projection dropped it, and
+                # the rendered resolver had no forward-zone at all -- every public
+                # name answered SERVFAIL from the tenant while local names worked.
+                #
+                # `services` is modelled content (the normalized service contracts
+                # the target provides), not a dump of the target record.
+                services = target.services or { };
                 advertisedRoutes =
                   (target.effectiveRuntimeRealization or { }).advertisedRoutes or target.advertisedRoutes or [ ];
                 natIntent = target.natIntent or { };
