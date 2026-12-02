@@ -874,7 +874,25 @@ let
             "forwarding"
           else
             (service coreServiceName).recursionMode or "iterative";
-        dnsFile = overlayDnsFile;
+        # A PROVIDER DNS FILE IS THE TARGET'S FACT; AN OVERLAY FILE IS THE
+        # BINDING'S. `dnsFile = overlayDnsFile` replaced whatever the inventory
+        # declared with null for every core that is not an overlay exit, so a
+        # forwarding resolver whose provider publishes its DNS as a runtime file
+        # lost it here:
+        #
+        #   measured 2026-12-02, cobalt HAT: inventory declares
+        #   services.dns.dnsFile = "/run/secrets/isp-dns", the built target's
+        #   services.dns carried no dnsFile at all, and the renderer failed closed
+        #   with DNS_RENDERER_CONTRACT_DIVERGENCE ("forwarding mode lacks ...
+        #   a provider DNS file").
+        #
+        # The binding owns the OVERLAY case (the peer's dnsFile); otherwise the
+        # declared file stands.
+        dnsFile =
+          if overlayDnsFile != null then
+            overlayDnsFile
+          else
+            (coreDns.dnsFile or null);
         egress = {
           # FS-540-SMS-010/045: the selected exit is declared by the binding's
           # `egressSurface`; the relation names only the resolved scope. Use the
