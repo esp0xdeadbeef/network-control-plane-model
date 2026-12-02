@@ -253,13 +253,62 @@ let
           mtu = generatedPeer.mtu or null;
         in
         if builtins.isInt mtu && mtu > 0 then mtu else null;
+      # THE PROVIDER-CREATED DEVICE NAME IS AN INVENTORY FACT, EVEN WHEN THE
+      # OVERLAY INTERFACE ITSELF COMES FROM THE MODEL.
+      #
+      # An overlay interface can arrive from two places: the inventory
+      # (`runtimeNodes.<node>.service.interface`, the device the provider daemon
+      # actually creates) or the forwarding model's explicit overlay entries. The
+      # inventory adapter above is only used for the second case, so a model
+      # overlay interface carried the model's entry name (`overlay-east-west`) as
+      # `runtimeIfName` while the inventory declared `nebula1`. The renderer then
+      # waited for a device no daemon creates, every overlay route silently never
+      # installed, and the name was not even the provider's
+      # (`providerDevice` was absent).
+      #
+      # The inventory owns this name. Stamp it here for every overlay entry whose
+      # node has an inventory runtime record, without touching the model's
+      # classification (sourceKind, adapterClass, hostFacing, ...).
+      inventoryOverlayService =
+        overlayName:
+        let
+          runtimeNodes = attrsOrEmpty ((attrsOrEmpty (siteOverlays.${overlayName} or null)).runtimeNodes or null);
+          runtimeNode = attrsOrEmpty (runtimeNodes.${nodeName} or null);
+          service = attrsOrEmpty (runtimeNode.service or null);
+          ifName = service.interface or null;
+        in
+        if isNonEmptyString ifName then
+          {
+            inherit ifName;
+            serviceName = service.name or null;
+            provider = (attrsOrEmpty (siteOverlays.${overlayName} or null)).provider or null;
+          }
+        else
+          null;
       runtimeInterfacesBase = builtins.mapAttrs (
         _ifName: iface:
         let
           overlayName = iface.overlay or null;
           mtu = if builtins.isString overlayName && !(iface ? mtu) then overlayMtuFor overlayName else null;
+          inventoryService =
+            if builtins.isString overlayName then inventoryOverlayService overlayName else null;
         in
-        if mtu != null then iface // { inherit mtu; } else iface
+        (
+          if mtu != null then iface // { inherit mtu; } else iface
+        )
+        // lib.optionalAttrs (inventoryService != null) (
+          {
+            runtimeIfName = inventoryService.ifName;
+            renderedIfName = inventoryService.ifName;
+            providerDevice = inventoryService.ifName;
+          }
+          // lib.optionalAttrs (isNonEmptyString (inventoryService.serviceName or null)) {
+            runtimeService = inventoryService.serviceName;
+          }
+          // lib.optionalAttrs (isNonEmptyString (inventoryService.provider or null)) {
+            inherit (inventoryService) provider;
+          }
+        )
       ) runtimeInterfacesBase0;
       # FS-255: an uplink that only carries a modeled provider tunnel is that
       # tunnel's adapter, not the core's egress-facing host attachment -- the
