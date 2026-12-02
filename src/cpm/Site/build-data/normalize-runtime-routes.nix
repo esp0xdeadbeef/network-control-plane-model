@@ -844,9 +844,7 @@ let
       // {
         effectiveRuntimeRealization = effective // {
           interfaces = addPolicyRoutingAllocations target (
-            projectLaneDefaultsAcrossTables target (
-              projectLaneDefaults target (appendPostInitialComplements target interfaces)
-            )
+            projectLaneDefaults target (appendPostInitialComplements target interfaces)
           );
         };
       }
