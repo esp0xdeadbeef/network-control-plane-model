@@ -374,9 +374,35 @@ let
               if (iface.sourceKind or "") != "p2p" then
                 ifAcc
               else
+                # A RECORD PUBLISHES ITS OWN FAMILY.
+                #
+                # The key encodes the family, but a consumer must not parse a map
+                # key to learn it (FS-310-HDS-010-SDS-010-SMS-120): the renderer
+                # reads `family` from the record and fails closed on null --
+                #
+                #   FS-310-HDS-010-SDS-010-SMS-120: tenantPrefixOwners record
+                #   '4|10.1.0.0/32' publishes no address family (got null)
+                #
+                # measured 2026-12-03 building nixosConfigurations.s-sigma. The
+                # records from `network-forwarding-model` carry `family`, `dst` and
+                # `netName`; these fabric-source owners must publish the same shape.
                 ifAcc
-                // (if host4 == "" then { } else { "4|${host4}/32" = { owner = accessName; }; })
-                // (if host6 == "" then { } else { "6|${host6}/128" = { owner = accessName; }; })
+                // (if host4 == "" then { } else {
+                  "4|${host4}/32" = {
+                    family = 4;
+                    owner = accessName;
+                    netName = null;
+                    dst = "${host4}/32";
+                  };
+                })
+                // (if host6 == "" then { } else {
+                  "6|${host6}/128" = {
+                    family = 6;
+                    owner = accessName;
+                    netName = null;
+                    dst = "${host6}/128";
+                  };
+                })
             )
             acc
             (builtins.attrNames interfaces)
