@@ -724,6 +724,25 @@ let
         else
           iface
           // {
+            # A TENANT SURFACE SELECTS THE LANE'S TABLE, NOT ITS OWN SLOT.
+            #
+            # The tenant attachment's own allocation is a local slot (1001), while
+            # its lane's exit table is the fabric lane's (1002) and that is where the
+            # egress default is installed. The rendered `from <tenant prefix> iif
+            # <tenant iface> lookup <allocation>` rule therefore sent tenant traffic
+            # into a table with no default:
+            #
+            #   measured 2026-12-04 on the cobalt HAT, access-clients:
+            #     ip route get 1.1.1.1 from 10.2.30.100 iif clie -> Network is unreachable
+            #     (table 1001 has no default; table 1002 has `default via 10.1.0.1`)
+            #   adding `ip rule add from 10.2.30.0/24 iif clie lookup 1002 priority
+            #   1000` made the tenant's SYN leave the access and reach the downstream
+            #   selector.
+            #
+            # Publishing the lane's table on the allocation keeps the two named facts
+            # equal, so a consumer that reads either one installs the same rule.
+            policyRoutingAllocation =
+              (attrsOrEmpty (iface.policyRoutingAllocation or null)) // { tableId = tableId; };
             backingRef = (attrsOrEmpty (iface.backingRef or null)) // {
               lane = lane // { inherit tableId; } // {
                 # null = no exit for that family: the renderer must not build a
@@ -735,7 +754,21 @@ let
     in
     builtins.mapAttrs
       (ifName: iface:
-        laneWithTableId ifName (iface // { policyRoutingAllocation = allocations.${ifName}; }))
+        let
+          bound = laneWithTableId ifName (iface // { policyRoutingAllocation = allocations.${ifName}; });
+          lane = attrsOrEmpty ((attrsOrEmpty (bound.backingRef or null)).lane or null);
+        in
+        if
+          (iface.sourceKind or null) != "tenant"
+          || !(builtins.isInt (lane.tableId or null))
+        then
+          bound
+        else
+          bound
+          // {
+            policyRoutingAllocation =
+              (attrsOrEmpty (bound.policyRoutingAllocation or null)) // { tableId = lane.tableId; };
+          })
       interfaces;
 
   addPolicyRoutingAllocationsToTarget =
