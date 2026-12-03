@@ -67,10 +67,25 @@ let
             lane = ((i.backingRef or { }).lane or { });
             alloc = (i.policyRoutingAllocation or { }).tableId or null;
             published = lane.tableId or null;
-            routeTables = map
-              (r: if builtins.isInt (r.tableId or null) then r.tableId else alloc)
-              ((i.routes or { }).ipv4 or [ ] ++ (i.routes or { }).ipv6 or [ ]);
-            own = lib.unique (builtins.filter (v: builtins.isInt v) routeTables);
+            # A LANE'S TABLE MAY BE SHARED WITH A SIBLING INTERFACE OF THE SAME TARGET
+            # (an access-edge lane and its policy-facing lane both select the exit
+            # table, and the default is installed on one of them). The invariant is
+            # that the published table exists in the target, not that this particular
+            # interface carries a route for it.
+            tableOfInterface =
+              other:
+              let
+                otherAlloc = (other.policyRoutingAllocation or { }).tableId or null;
+              in
+              map
+                (r: if builtins.isInt (r.tableId or null) then r.tableId else otherAlloc)
+                ((other.routes or { }).ipv4 or [ ] ++ (other.routes or { }).ipv6 or [ ]);
+            own =
+              lib.unique (
+                builtins.filter (v: builtins.isInt v) (
+                  builtins.concatMap tableOfInterface (builtins.attrValues ifaces)
+                )
+              );
           in
           if builtins.isInt published
              && (lane.policyRouting or null) != "none"

@@ -501,6 +501,23 @@ let
           "6" = familyTable 6;
         };
       }
+    # A LANE TABLE FROM THE LANE'S OWN DEFAULT IS NOT "NO EXIT".
+    #
+    # `normalize-runtime-routes.nix` publishes the exit table on every interface of the
+    # lane -- including the access-edge one, whose default lives on the policy-facing
+    # interface of the same access. This module then saw "no default on THIS interface"
+    # and declared `policyRouting = "none"`, discarding the table the lane had:
+    #
+    #   measured 2026-12-04 on the cobalt HAT, downstream-selector:
+    #     p2p-access-clients-downstream-selector: lane.tableId 1009,
+    #     policyRouting="none", no defaults; its rule then selected the allocation 1001,
+    #     a table with no default, and the tenant SYN was answered with
+    #     `ICMP net 1.1.1.1 unreachable`.
+    #
+    # An interface that carries no default of its own but sits on a lane whose table is
+    # published keeps that table.
+    else if builtins.isInt (lane.tableId or null) then
+      iface
     else if (lane.policyRouting or null) == "none" then
       # The lane is not a policy scope; a table it does not install into must not
       # still be published next to that declaration.
