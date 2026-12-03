@@ -63,13 +63,8 @@ let
     in { addr = builtins.head pieces; prefixLen = builtins.fromJSON (builtins.elemAt pieces 1); };
   isV6 = s: builtins.match ".*:.*" s != null;
   parts4 = addr: map builtins.fromJSON (builtins.filter builtins.isString (builtins.split "[.]" addr));
-  hexDigit = builtins.listToAttrs (builtins.imap0
-    (i: c: { name = c; value = i; })
-    (builtins.filter builtins.isString (builtins.split "" "0123456789abcdef")));
-  hexToInt = value: builtins.foldl'
-    (acc: c: acc * 16 + (hexDigit.${builtins.toLowerCase c} or 0))
-    0
-    (builtins.filter builtins.isString (builtins.split "" value));
+  # `builtins` has neither `imap0` nor `mod`; TOML does read a hex integer.
+  hexToInt = value: (builtins.fromTOML ("v = 0x" + value)).v;
   parts6 = addr: map hexToInt (builtins.filter builtins.isString (builtins.split ":" addr));
   peerOf = addr:
     let parsed = splitCidr addr;
