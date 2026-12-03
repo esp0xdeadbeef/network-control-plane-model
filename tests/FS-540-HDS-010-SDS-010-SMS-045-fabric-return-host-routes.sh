@@ -77,7 +77,7 @@ let
         bits = if v6 then parts6 parsed.addr else parts4 parsed.addr;
         count = builtins.length bits;
         last = builtins.elemAt bits (count - 1);
-        peerLast = if builtins.mod last 2 == 0 then last + 1 else last - 1;
+        peerLast = if builtins.bitAnd last 1 == 0 then last + 1 else last - 1;
         replaced = builtins.genList (i: if i == count - 1 then peerLast else builtins.elemAt bits i) count;
     in if v6 then builtins.concatStringsSep ":" (map builtins.toString replaced)
        else builtins.concatStringsSep "." (map builtins.toString replaced);
