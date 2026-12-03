@@ -441,7 +441,87 @@ let
       };
     };
 
+  # A LANE'S TABLE IS THE TABLE ITS OWN DEFAULT LANDS IN -- BUT ONLY WHEN THE
+  # PUBLISHED ONE IS INCONSISTENT.
+  #
+  # `normalize-runtime-routes.nix` stamps `lane.tableId` before the complemented and
+  # ingress defaults exist, so it can only guess. With two lanes that share an access
+  # name -- an access lane and its uplink -- the guess folded them together and the
+  # access lane announced the uplink's table while its own default landed in its own:
+  #
+  #   measured on network-labs' current-lab fixture (FS-380-HDS-020-SDS-010-SMS-050):
+  #   p2p-downstream-selector-policy--access-client-edge, own allocation 1001, its
+  #   own 0.0.0.0/0 in 1001, lane published tableId 1002 ->
+  #   "publishes tableId 1002, but the modeled canonical routes for that lane install
+  #   tables 1001" (FS-310-HDS-010-SDS-010-SMS-120), which stopped s-sigma's build.
+  #
+  # The rewrite is deliberately narrow: a lane is restamped only when the table it
+  # publishes is not one its own interface installs anything into. Restamping every
+  # lane changed tables the renderer was already happy with (a lane may legitimately
+  # publish a table its own interface has no routes for, when the lane's defaults
+  # live on a sibling interface).
+  laneOwnTables =
+    iface:
+    let
+      alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
+      ownTable = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
+      ofRoute = route: if builtins.isInt (route.tableId or null) then route.tableId else ownTable;
+    in
+    lib.unique (builtins.filter (value: builtins.isInt value) (map ofRoute (routesOf 4 iface ++ routesOf 6 iface)));
+
+  stampLaneTable =
+    iface:
+    let
+      lane = laneOf iface;
+      alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
+      ownTable = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
+      ownTables = laneOwnTables iface;
+      publishedTableId = if builtins.isInt (lane.tableId or null) then lane.tableId else null;
+      consistent =
+        publishedTableId == null
+        || ownTables == [ ]
+        || builtins.elem publishedTableId ownTables;
+      familyTable =
+        family:
+        if ownTable != null && hasDefault family iface then ownTable else null;
+      hasAny = hasDefault 4 iface || hasDefault 6 iface;
+      withLane = updated:
+        iface
+        // {
+          backingRef = (attrsOrEmpty (iface.backingRef or null)) // { lane = lane // updated; };
+        };
+    in
+    if lane == { } || ownTable == null || consistent then
+      iface
+    else if hasAny then
+      withLane {
+        tableId = ownTable;
+        policyRoutingFamilyTable = {
+          "4" = familyTable 4;
+          "6" = familyTable 6;
+        };
+      }
+    else if (lane.policyRouting or null) == "none" then
+      iface
+    else
+      withLane { policyRouting = "none"; policyRoutingReason = "no-exit-default"; };
+
+  stampTargetLaneTables =
+    target:
+    let
+      effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
+      interfaces = attrsOrEmpty (effective.interfaces or null);
+    in
+    target
+    // {
+      effectiveRuntimeRealization = effective // {
+        interfaces = builtins.mapAttrs (_ifName: iface: stampLaneTable iface) interfaces;
+      };
+    };
+
   complementedTargets = builtins.mapAttrs addFinalHygiene runtimeTargets;
 
+  withIngressDefaults = builtins.mapAttrs (addIngressDefaults complementedTargets) complementedTargets;
+
 in
-builtins.mapAttrs (addIngressDefaults complementedTargets) complementedTargets
+builtins.mapAttrs (_targetName: target: stampTargetLaneTables target) withIngressDefaults
