@@ -262,11 +262,29 @@ let
             lane = interfaceLane iface;
             access = lane.access or null;
           in
+          # ONLY THE LANE DEFAULT IS COMPLEMENTED ONTO THE CORE-FACING INTERFACE.
+          #
+          # This pass relabels the exit lane's default with the lane it serves and
+          # installs it on the core interface. It used to do the same for every
+          # route of the lane, so tenant prefixes were copied there while keeping
+          # the policy-facing gateway:
+          #
+          #   measured 2026-12-04 on the cobalt HAT, upstream-selector:
+          #     10-p2p-cor-ups-sel.network: Destination=10.2.30.0/24
+          #                                 Gateway=10.1.0.42 Table=1001
+          #   (10.1.0.42 is ppusaacuw's peer, not on the core-facing link)
+          #   -> systemd-networkd drops it, table 1001 keeps only the default toward
+          #      the core, and the resolver's reply loops back to the core instead of
+          #      reaching the policy.
+          #
+          # A tenant destination belongs on the policy-facing lane (which the
+          # per-interface complement pass already covers); only a default route is
+          # meaningful on the core-facing one.
           if
             !builtins.isAttrs route
             || (route.policyOnly or false) == true
             || (route.dst or null) == null
-            || (route.dst or null) == defaultDst family
+            || (route.dst or null) != defaultDst family
             || ownerForPrefix family route.dst != access
           then
             null
