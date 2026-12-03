@@ -428,6 +428,55 @@ let
 
 
 
+  # THE LANE'S TABLE IS DECIDED WHERE THE LANE'S DEFAULT EXISTS.
+  #
+  # `normalize-runtime-routes.nix` stamps `lane.tableId` earlier, when the
+  # complemented defaults do not exist yet, so it can only guess from the routes
+  # present at that moment. With two lanes that share an access name -- an access
+  # lane and its uplink -- the guess folded them together and the access lane
+  # announced the uplink's table while its own default landed in its own:
+  #
+  #   measured on network-labs' current-lab fixture (FS-380-HDS-020-SDS-010-SMS-050):
+  #   iface p2p-downstream-selector-policy--access-client-edge, own allocation 1001,
+  #   own 0.0.0.0/0 in 1001, lane published tableId 1002 -> the renderer refused
+  #   ("publishes tableId 1002, but the modeled canonical routes for that lane
+  #   install tables 1001") and the s-sigma host build stopped there.
+  #
+  # After `complementOrClean` every lane that can reach an exit has its default in
+  # its own allocation, so the fact can be stated exactly: the lane's table is the
+  # interface's allocation, per family that carries a default; a lane with no
+  # default at all says so instead of publishing a table.
+  stampLaneTable =
+    iface:
+    let
+      lane = laneOf iface;
+      alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
+      ownTable = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
+      familyTable =
+        family:
+        if ownTable != null && hasDefault family iface then ownTable else null;
+      hasAny = hasDefault 4 iface || hasDefault 6 iface;
+      withLane = updated:
+        iface
+        // {
+          backingRef = (attrsOrEmpty (iface.backingRef or null)) // { lane = lane // updated; };
+        };
+    in
+    if lane == { } || ownTable == null then
+      iface
+    else if hasAny then
+      withLane {
+        tableId = ownTable;
+        policyRoutingFamilyTable = {
+          "4" = familyTable 4;
+          "6" = familyTable 6;
+        };
+      }
+    else if (lane.policyRouting or null) == "none" then
+      iface
+    else
+      withLane { policyRouting = "none"; policyRoutingReason = "no-exit-default"; };
+
   addFinalHygiene =
     targetName: target:
     let
@@ -441,7 +490,29 @@ let
       };
     };
 
+  # STAMP LAST: THE COMPLEMENT AND THE INGRESS DEFAULTS RUN IN SEVERAL PASSES.
+  #
+  # `addFinalHygiene` complements a lane only when its peer already carries the
+  # default, and `addIngressDefaults` adds the ingress side afterwards -- so a
+  # lane's default can appear after the hygiene pass. Stamping there marked the
+  # access lane "no-exit-default" while its own 0.0.0.0/0 arrived in the next
+  # pass, which is the state the renderer rejects.
+  stampTargetLaneTables =
+    target:
+    let
+      effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
+      interfaces = attrsOrEmpty (effective.interfaces or null);
+    in
+    target
+    // {
+      effectiveRuntimeRealization = effective // {
+        interfaces = builtins.mapAttrs (_ifName: iface: stampLaneTable iface) interfaces;
+      };
+    };
+
   complementedTargets = builtins.mapAttrs addFinalHygiene runtimeTargets;
 
+  withIngressDefaults = builtins.mapAttrs (addIngressDefaults complementedTargets) complementedTargets;
+
 in
-builtins.mapAttrs (addIngressDefaults complementedTargets) complementedTargets
+builtins.mapAttrs (_targetName: target: stampTargetLaneTables target) withIngressDefaults
