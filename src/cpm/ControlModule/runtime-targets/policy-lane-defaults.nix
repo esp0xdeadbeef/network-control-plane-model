@@ -470,7 +470,7 @@ let
     lib.unique (builtins.filter (value: builtins.isInt value) (map ofRoute (routesOf 4 iface ++ routesOf 6 iface)));
 
   stampLaneTable =
-    iface:
+    roleForTarget: iface:
     let
       lane = laneOf iface;
       alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
@@ -485,13 +485,42 @@ let
         family:
         if ownTable != null && hasDefault family iface then ownTable else null;
       hasAny = hasDefault 4 iface || hasDefault 6 iface;
+      policyAccessLane = roleForTarget == "policy" && ((lane.kind or null) == "access");
       withLane = updated:
         iface
         // {
           backingRef = (attrsOrEmpty (iface.backingRef or null)) // { lane = lane // updated; };
         };
     in
-    if lane == { } || ownTable == null || consistent then
+    # THE POLICY'S ACCESS LANE STATES ITS FAMILY TABLES WHERE ITS DEFAULTS EXIST.
+    #
+    # The ingress complement that installs the access lane's default is added earlier in
+    # THIS module, while `normalize-runtime-routes.nix` stamps the lane's family tables
+    # before any complement exists -- so that lane ended with
+    # `policyRoutingFamilyTable = { 4 = null; 6 = null; }` and the renderer emitted no
+    # tenant rule for it:
+    #
+    #   measured 2026-12-04 on the cobalt HAT, policy:
+    #     `ip -4 rule | grep 10.2.30.0/24` -> only `iif ups-cli-vpn-ony`; the
+    #     `iif down-clie` rule was gone and `ip route get 1.1.1.1 from 10.2.30.100`
+    #     stayed unreachable.
+    #   Filling them earlier (2c1f78c) failed the renderer gate instead ("publishes
+    #   tableId ... but no modeled canonical route installs a default"), because at that
+    #   point no default existed yet.
+    #
+    # Here the complement exists, so the family table can be stated with the same guard
+    # the renderer applies.
+    if lane == { } || ownTable == null then
+      iface
+    else if policyAccessLane then
+      withLane {
+        tableId = ownTable;
+        policyRoutingFamilyTable = {
+          "4" = familyTable 4;
+          "6" = familyTable 6;
+        };
+      }
+    else if consistent then
       iface
     else if hasAny then
       withLane {
@@ -540,7 +569,7 @@ let
     target
     // {
       effectiveRuntimeRealization = effective // {
-        interfaces = builtins.mapAttrs (_ifName: iface: stampLaneTable iface) interfaces;
+        interfaces = builtins.mapAttrs (_ifName: iface: stampLaneTable (target.role or null) iface) interfaces;
       };
     };
 
