@@ -502,17 +502,9 @@ let
         };
       }
     else if (lane.policyRouting or null) == "none" then
-      # The lane is not a policy scope; a table it does not install into must not
-      # still be published next to that declaration.
-      withLane (
-        (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
-        // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
-      )
+      iface
     else
-      withLane (
-        (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
-        // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
-      );
+      withLane { policyRouting = "none"; policyRoutingReason = "no-exit-default"; };
 
   stampTargetLaneTables =
     target:
