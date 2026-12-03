@@ -684,11 +684,43 @@ let
           ownTable = if builtins.isInt (alloc.tableId or null) then alloc.tableId else null;
           laneUplink = if builtins.isString (lane.uplink or null) then lane.uplink else null;
           defaultTables = laneDefaultTables (lane.access or null) laneUplink;
-          tableId = if builtins.length defaultTables == 1 then builtins.head defaultTables else ownTable;
-          familyTableIds = {
-            "4" = familyTable 4 (lane.access or null) laneUplink;
-            "6" = familyTable 6 (lane.access or null) laneUplink;
-          };
+          # FS-381: "THE ALLOCATION IS THE MODELLED RULE".
+          #
+          # On a policy the tenant enters through an `access` lane whose ingress default
+          # is published in a different lane table (1004) than the interface's allocation
+          # (1001). The rule the renderer emits reads the allocation, so a lane that
+          # announced 1004 left the tenant's traffic without a route:
+          #
+          #   measured 2026-12-04 on the cobalt HAT, policy:
+          #     rule `from 10.2.30.0/24 iif down-clie lookup 1001`
+          #     lane.tableId 1004, ingress default installed in 1004
+          #     `ip route get 1.1.1.1 from 10.2.30.100` -> Network is unreachable
+          #   adding the default to 1001 made 1.1.1.1 answer [S.].
+          #
+          # The row's selectability clause names the allocation as the table a rule is
+          # built from, so a policy's access lane publishes its own allocation.
+          policyAccessLane =
+            (target.role or null) == "policy" && (lane.kind or null) == "access";
+          policyAccessTable =
+            if policyAccessLane && builtins.isInt ownTable then ownTable else null;
+          tableId =
+            if policyAccessTable != null then
+              policyAccessTable
+            else if builtins.length defaultTables == 1 then
+              builtins.head defaultTables
+            else
+              ownTable;
+          familyTableIds =
+            if policyAccessTable != null then
+              {
+                "4" = if hasLaneDefaultFamily 4 iface then policyAccessTable else null;
+                "6" = if hasLaneDefaultFamily 6 iface then policyAccessTable else null;
+              }
+            else
+              {
+                "4" = familyTable 4 (lane.access or null) laneUplink;
+                "6" = familyTable 6 (lane.access or null) laneUplink;
+              };
           laneHasNoExitDefault =
             builtins.isString (lane.access or null)
             && defaultTables == [ ]
