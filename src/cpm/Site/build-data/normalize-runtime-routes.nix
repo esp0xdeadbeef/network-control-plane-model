@@ -713,8 +713,13 @@ let
           familyTableIds =
             if policyAccessTable != null then
               {
-                "4" = if hasLaneDefaultFamily 4 iface then policyAccessTable else null;
-                "6" = if hasLaneDefaultFamily 6 iface then policyAccessTable else null;
+                # The lane's ingress default is added by a later pass (the complements),
+                # so at this point neither family has a local default yet; publishing the
+                # allocation for both keeps the lane usable once they exist. A family that
+                # ends up without a default falls through to main via the rule's
+                # `SuppressPrefixLength`.
+                "4" = policyAccessTable;
+                "6" = policyAccessTable;
               }
             else
               {
