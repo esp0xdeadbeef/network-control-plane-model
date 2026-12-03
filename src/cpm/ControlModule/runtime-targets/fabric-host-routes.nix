@@ -267,6 +267,16 @@ let
               ifName: iface:
               if !(builtins.elem ifName exitNames) then
                 iface
+              # A ROUTE SET THIS MODULE DOES NOT UNDERSTAND IS LEFT ALONE.
+              #
+              # The canonical model carries `routes = { ipv4 = [...]; ipv6 = [...]; }`.
+              # Rewriting a list-shaped `routes` into an attrset would silently
+              # replace whatever the producer meant (verified with the synthetic
+              # harness: a `routes = [ ]` came back as `{ ipv4 = [...]; ipv6 = [ ]; }`).
+              # An interface whose routes are not the modeled shape therefore gets
+              # nothing, rather than a rewrite.
+              else if !(builtins.isAttrs (iface.routes or null)) then
+                iface
               else
                 let
                   routes = attrsOrEmpty (iface.routes or null);
