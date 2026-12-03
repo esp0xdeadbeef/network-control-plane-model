@@ -40,6 +40,7 @@ labs_path="$(
 cat > "${expr_file}" <<'NIX'
 let
   flake = builtins.getFlake ("path:" + builtins.getEnv "REPO_ROOT");
+  lib = flake.inputs.nixpkgs.lib;
   out = flake.lib.x86_64-linux.compileAndBuildFromPaths {
     inputPath = builtins.getEnv "INTENT_PATH";
     inventoryPath = builtins.getEnv "INVENTORY_PATH";
@@ -74,7 +75,7 @@ let
         last = builtins.elemAt bits (count - 1);
         peerLast = if builtins.bitAnd last 1 == 0 then last + 1 else last - 1;
         replaced = builtins.genList (i: if i == count - 1 then peerLast else builtins.elemAt bits i) count;
-    in if v6 then builtins.concatStringsSep ":" (map builtins.toString replaced)
+    in if v6 then builtins.concatStringsSep ":" (map (value: lib.toLower (lib.toHexString value)) replaced)
        else builtins.concatStringsSep "." (map builtins.toString replaced);
   addrOf = family: i: if family == 4 then (i.addr4 or null) else (i.addr6 or null);
   coreNames = builtins.filter (n: (targets.${n}.role or null) == "core") targetNames;

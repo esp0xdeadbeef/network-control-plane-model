@@ -194,7 +194,11 @@ let
     else if family == 4 then
       builtins.concatStringsSep "." (map builtins.toString replaced)
     else
-      builtins.concatStringsSep ":" (map builtins.toString replaced);
+      # HEXTETS ARE HEX. `builtins.toString` renders them in decimal
+      # (fd42:dead:beef:2000:0:0:0:28 became 64834:57005:48879:8192:0:0:0:17),
+      # which no route could ever match. Found by evaluating the module against a
+      # synthetic core/policy pair with `nix eval --store dummy://`.
+      builtins.concatStringsSep ":" (map (value: lib.toLower (lib.toHexString value)) replaced);
 
   # WHO CARRIES THE RETURN PATH: the core that terminates the fabric. FS-540-045 D4
   # is about the resolver's replies, so the route set belongs on the node that
