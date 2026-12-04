@@ -215,6 +215,66 @@ let
         value = sourcesForInterface interfaces name;
       }) (namesOf interfaces)
     );
+
+  # THE SOURCE PREFIXES A POLICY INGRESS SELECTS, AS A NAMED FACT.
+  #
+  # `policyRoutingSources` names the source *interfaces* that feed a table. On a
+  # downstream selector that is not enough: the interface facing the client edge
+  # has a /31 towards the selector, and the tenant prefix behind it belongs to the
+  # access, not to any interface of this target. A consumer that needs the source
+  # scope for an ingress rule therefore had to derive it -- which the renderer may
+  # not do -- so the model publishes the prefixes itself.
+  #
+  # Every input is a fact this file already owns: the interface class flags, the
+  # lane the model assigned, and the access node the model names on the routes it
+  # already installs for that access (`intent.accessNode`). The match is by the
+  # modelled access name on both sides, never by an interface name.
+  #
+  #   FS-380-HDS-020-SDS-010-SMS-050: downstream-selector traffic entering from
+  #   client-edge on p0 must select the same table that contains the p1 internet
+  #   default route -- and the rule it is checked against carries
+  #   `From = 10.1.124.0/24`, the access prefix the model already routes.
+  policyRoutingSourcePrefixesFor =
+    target:
+    let
+      interfaces = interfacesOf target;
+      routesOf =
+        name:
+        let
+          iface = attrsOrEmpty interfaces.${name};
+        in
+        (if builtins.isList ((attrsOrEmpty (iface.routes or null)).ipv4 or null) then iface.routes.ipv4 else [ ])
+        ++ (if builtins.isList ((attrsOrEmpty (iface.routes or null)).ipv6 or null) then iface.routes.ipv6 else [ ]);
+      accessRoutes =
+        builtins.concatMap (name: routesOf name) (namesOf interfaces);
+      prefixesForAccess =
+        access:
+        lib.unique (
+          builtins.filter builtins.isString (
+            map
+              (
+                route:
+                if ((attrsOrEmpty (route.intent or null)).accessNode or null) == access then
+                  route.dst or null
+                else
+                  null
+              )
+              accessRoutes
+          )
+        );
+      prefixesForInterface =
+        name:
+        let
+          access = laneAccessFor interfaces name;
+        in
+        if access == null then [ ] else prefixesForAccess access;
+    in
+    builtins.listToAttrs (
+      map (name: {
+        name = renderedNameFor interfaces name;
+        value = prefixesForInterface name;
+      }) (namesOf interfaces)
+    );
 in
 # Applied to a single runtime target, so the caller composes it with the other
 # per-target stages.
@@ -222,4 +282,5 @@ target:
 (target // {
   networkBehavior = behaviorFor target;
   policyRoutingSources = policyRoutingSourcesFor target;
+  policyRoutingSourcePrefixes = policyRoutingSourcePrefixesFor target;
 })
