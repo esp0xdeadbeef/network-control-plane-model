@@ -186,13 +186,30 @@ check_inventory() {
           and (($uplinkInterfaces | map(lane(.).uplink) | sort) == ($selectedUplinks | sort))
           and ($core.interfaceClass.coreFacing // false) == true
           and all($uplinkInterfaces[]; (.interfaceClass.exitFacing // false) == true)
+          # FS-310-HDS-010-SDS-010-SMS-120 / network-control-plane-model f4a1e58:
+          # TENANT DESTINATIONS LIVE ON THE POLICY-FACING LANE, NOT ON THE CORE.
+          #
+          # This case used to require the tenant return complements on the
+          # core-facing interface. It did so while the model copied every route of
+          # the lane there with the policy-facing gateway, which systemd-networkd
+          # cannot install (measured 2026-12-04 on the cobalt HAT, upstream
+          # selector: 10-p2p-cor-ups-sel.network carried Destination=10.2.30.0/24
+          # Gateway=10.1.0.42 Table=1001, and 10.1.0.42 is the policy-facing
+          # peer -- the route was dropped and the reply to the tenant looped back). The
+          # per-interface complement pass puts those destinations on the
+          # policy-facing lane, where their gateway is on-link, and only a default
+          # belongs on the core-facing interface. The case asserts that shape.
           and all($uplinkInterfaces[] as $policy
             | has_unscoped_rule($rules; $policy.runtimeIfName; $core.runtimeIfName)
             and has_unscoped_rule($rules; $core.runtimeIfName; $policy.runtimeIfName)
-            and has_return_route4($core; lane($policy).uplink)
-            and has_return_route6($core; lane($policy).uplink)
+            and has_return_route4($policy; lane($policy).uplink)
+            and has_return_route6($policy; lane($policy).uplink)
             and has_default_route4($policy; lane($policy).uplink)
             and has_default_route6($policy; lane($policy).uplink))
+          and all(route_list($core; 4)[]?;
+            (.reason // "") != "policy-table-internal-reachability")
+          and all(route_list($core; 6)[]?;
+            (.reason // "") != "policy-table-internal-reachability")
       }
     | select(.ok)
     ' "${output_json}" >/dev/null || {
