@@ -495,7 +495,7 @@ let
     lib.unique (builtins.filter (value: builtins.isInt value) (map ofRoute (routesOf 4 iface ++ routesOf 6 iface)));
 
   stampLaneTable =
-    roleForTarget: iface:
+    roleForTarget: targetInterfaces: iface:
     let
       lane = laneOf iface;
       alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
@@ -510,11 +510,50 @@ let
         family:
         if ownTable != null && hasDefault family iface then ownTable else null;
       hasAny = hasDefault 4 iface || hasDefault 6 iface;
+      # A ROUTE'S TABLE IS ITS OWN `tableId`, OR THE LANE TABLE IT NAMES.
+      #
+      # `normalize-runtime-routes.nix` and the complement passes leave some
+      # defaults with a null route-level tableId and the table on the route's
+      # lane instead; the canonical projection uses the interface allocation
+      # when the route does not state one. Reading only `route.tableId` would
+      # declare a lane table empty when it is not.
+      routeTableOf =
+        route:
+        if builtins.isInt (route.tableId or null) then
+          route.tableId
+        else if builtins.isInt ((attrsOrEmpty (route.lane or null)).tableId or null) then
+          (attrsOrEmpty (route.lane or null)).tableId
+        else
+          null;
+      allTargetRoutes = builtins.concatMap (
+        other:
+        listOrEmpty ((attrsOrEmpty (other.routes or null)).ipv4 or null)
+        ++ listOrEmpty ((attrsOrEmpty (other.routes or null)).ipv6 or null)
+      ) (builtins.attrValues targetInterfaces);
+      tableHasDefaultOnTarget =
+        tableId:
+        builtins.any (
+          route: (route.dst or null) == "0.0.0.0/0" && routeTableOf route == tableId
+        ) allTargetRoutes;
       policyAccessLane = roleForTarget == "policy" && ((lane.kind or null) == "access");
       withLane = updated:
         iface
         // {
           backingRef = (attrsOrEmpty (iface.backingRef or null)) // { lane = lane // updated; };
+        };
+      # A LANE THAT LOSES ITS TABLE MUST ACTUALLY LOSE IT.
+      #
+      # `withLane` merges over the existing lane, so passing it a set built with
+      # `removeAttrs` re-adds nothing: the left operand still carries `tableId`
+      # and `policyRoutingFamilyTable`, and `a // b` cannot remove them from
+      # `a`. Every "no-exit-default" branch below was therefore publishing a
+      # table next to `policyRouting = "none"` -- measured 2026-12-04 on the
+      # FS-380-...-050 lab: the policy uplink had both `policyRouting = "none"`
+      # and `tableId = 1002`.
+      withLaneReplacing = updated:
+        iface
+        // {
+          backingRef = (attrsOrEmpty (iface.backingRef or null)) // { lane = updated; };
         };
     in
     # THE POLICY'S ACCESS LANE STATES ITS FAMILY TABLES WHERE ITS DEFAULTS EXIST.
@@ -545,6 +584,27 @@ let
           "6" = familyTable 6;
         };
       }
+    # A LANE TABLE THE TARGET INSTALLS NO DEFAULT INTO IS NOT A POLICY SCOPE.
+    #
+    # This check runs before the `consistent` one because `laneOwnTables`
+    # defaults a route without its own tableId to the interface allocation, so
+    # "consistent" is trivially true for an interface whose lane table nothing
+    # installs into. Measured on the lab fixture FS-380-...-050:
+    #
+    #   interface p2p-policy-upstream-selector--access-client-edge--uplink-isp
+    #   lane tableId 1002; the target's only default routes carry 1001 (the
+    #   access side) or no table at all -> the canonical bundle has nothing in
+    #   1002, and FS-310-HDS-010-SDS-010-SMS-120 refused the render:
+    #   "publishes tableId 1002, but the modeled canonical routes for that lane
+    #   install tables 1001".
+    #
+    # The interface states `policyRouting = "none"` instead: it carries no
+    # modelled policy-table exit, which is a fact, not a missing table to guess.
+    else if !(tableHasDefaultOnTarget (lane.tableId or 0)) then
+      withLaneReplacing (
+        (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
+        // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
+      )
     else if consistent then
       iface
     else if hasAny then
@@ -570,17 +630,35 @@ let
     #
     # An interface that carries no default of its own but sits on a lane whose table is
     # published keeps that table.
+    # ... BUT ONLY WHEN THE LANE'S TABLE REALLY HAS A DEFAULT.
+    #
+    # The guard used to keep any interface's lane.tableId, reading "the lane's
+    # defaults may live on a sibling interface". That is true for a selector's
+    # access-edge lane, whose exit is on the policy-facing end of the same
+    # access. It is not true for an access-uplink interface whose lane table has
+    # no default anywhere on the target; keeping it there made the interface
+    # publish a table the canonical bundle does not model:
+    #
+    #   FS-310-HDS-010-SDS-010-SMS-120: lane 'client-edge' on interface
+    #   'p2p-policy-upstream-selector--access-client-edge--uplink-isp'
+    #   publishes tableId 1002, but the modeled canonical routes for that lane
+    #   install tables 1001
+    #
+    # measured 2026-12-04 evaluating nixosConfigurations.s-router-nixos (the
+    # lane's routes install 1001, the access-side table; nothing installs 1002).
+    # An interface the target installs no default for must declare no policy
+    # scope rather than a table the model does not back.
     else if builtins.isInt (lane.tableId or null) then
       iface
     else if (lane.policyRouting or null) == "none" then
       # The lane is not a policy scope; a table it does not install into must not
       # still be published next to that declaration.
-      withLane (
+      withLaneReplacing (
         (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
         // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
       )
     else
-      withLane (
+      withLaneReplacing (
         (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
         // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
       );
@@ -594,7 +672,7 @@ let
     target
     // {
       effectiveRuntimeRealization = effective // {
-        interfaces = builtins.mapAttrs (_ifName: iface: stampLaneTable (target.role or null) iface) interfaces;
+        interfaces = builtins.mapAttrs (_ifName: iface: stampLaneTable (target.role or null) interfaces iface) interfaces;
       };
     };
 
