@@ -261,11 +261,15 @@ let
       prefixesForAccess =
         access:
         lib.unique (
-          builtins.filter (entry: builtins.isString entry.prefix) (
-            map
-              (entry: if entry.access == access then { inherit (entry) family prefix; } else null)
-              accessRoutes
-          )
+          map
+            (entry: { inherit (entry) family prefix; })
+            (builtins.filter (
+              entry: entry != null && builtins.isString entry.prefix
+            ) (
+              map
+                (entry: if entry.access == access then entry else null)
+                accessRoutes
+            ))
         );
       prefixesForInterface =
         name:
