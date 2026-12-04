@@ -1,7 +1,7 @@
 # BLOCKED: the policy access lane's exit default is not installed in the table its rule selects
 
-Measured 2026-12-04 on the cobalt HAT (network-site-esp `520e175`, nixos
-`6e10694e`, CPM `0de7ca1`, network-renderer-nixos `e135ffc2`), guest
+Measured 2026-12-04 on the cobalt HAT (the private site-acceptance harness at
+`520e175`, nixos `6e10694e`, CPM `0de7ca1`, network-renderer-nixos `e135ffc2`), guest
 `isp-cobalt`, guest-up and containers healthy:
 
 ```
