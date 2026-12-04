@@ -531,6 +531,44 @@ let
       # default of its own; the exit does.
       coreSharedSlot =
         if targetRole == "core" then count else null;
+      # THE SELECTOR'S CORE AND EXIT LANES ARE ONE POLICY TABLE.
+      #
+      # An upstream selector forwards packets in both directions through the same
+      # policy decision: client traffic enters the core-facing interface and must
+      # leave through the exit lane's table, and the tenant's return traffic
+      # arrives there and must find the way back. Giving the two interfaces
+      # different tables stranded one direction in a table the other never
+      # installs into:
+      #
+      #   FS-380-HDS-020-SDS-010-SMS-050: upstream-selector core-lane policy table
+      #   must return client tenant traffic via the access uplink -- measured
+      #   2026-12-04 on 100.64.0.16, p0's rule selected 1001 while the tenant
+      #   return route sat in 1002 (the exit lane's table).
+      #
+      # The model already states the fact that identifies the pair: the interface
+      # classes (`coreFacing`, `exitFacing`). A target that has both is an
+      # upstream selector; it is not inferred from a name.
+      sharedCoreExitSlot =
+        let
+          hasClass =
+            flag:
+            builtins.any (
+              name: (attrsOrEmpty ((attrsOrEmpty interfaces.${name}).interfaceClass or null)).${flag} or false
+            ) (builtins.attrNames interfaces);
+        in
+        if hasClass "coreFacing" && hasClass "exitFacing" then count else null;
+      sharedSlotOf =
+        name:
+        let
+          iface = interfaces.${name};
+          cls = attrsOrEmpty (iface.interfaceClass or null);
+        in
+        if coreSharedSlot != null then
+          coreSharedSlot
+        else if sharedCoreExitSlot != null && ((cls.coreFacing or false) || (cls.exitFacing or false)) then
+          sharedCoreExitSlot
+        else
+          null;
       entries =
         builtins.genList
           (index:
@@ -540,7 +578,7 @@ let
             {
               name = ifName;
               value = policyRoutingAllocationFor allocationMethod (
-                if coreSharedSlot != null then coreSharedSlot else index + 1
+                let shared = sharedSlotOf ifName; in if shared != null then shared else index + 1
               );
             })
           count;
