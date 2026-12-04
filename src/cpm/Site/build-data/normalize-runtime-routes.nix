@@ -745,10 +745,21 @@ let
           #   default in a lane on 'core-vpn-garnet-cobalt'
           #
           # Measured on the cobalt HAT render, 2026-12-02.
+          #
+          # THE TABLE GOES WITH THE SCOPE. `lane // { policyRouting = "none"; }`
+          # kept `tableId` and `policyRoutingFamilyTable` beside the statement that
+          # there is no scope, so a consumer could still read a table out of a lane
+          # that declares none -- and the tenant post-pass below did exactly that
+          # (FS-380-HDS-020-SDS-010-SMS-120: the tenant allocation adopted the
+          # lane table 1002 while the lane said no-exit-default). Removing the
+          # table here leaves the allocation's own semantic slot (1001) in place,
+          # which is the table the tenant surface actually selects.
           iface
           // {
             backingRef = (attrsOrEmpty (iface.backingRef or null)) // {
-              lane = lane // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; };
+              lane =
+                (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
+                // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; };
             };
           }
         else if !(builtins.isInt tableId) || lane ? tableId then

@@ -555,6 +555,33 @@ let
         // {
           backingRef = (attrsOrEmpty (iface.backingRef or null)) // { lane = updated; };
         };
+      # AN ALLOCATION MAY NOT KEEP A TABLE THE LANE NO LONGER PUBLISHES.
+      #
+      # `normalize-runtime-routes.nix` copies the lane table onto the interface
+      # allocation (a tenant surface selects the lane's exit table). When this
+      # module then decides the lane has no exit at all, the allocation kept the
+      # removed table while the lane said `policyRouting = "none"`:
+      #
+      #   FS-380-HDS-020-SDS-010-SMS-120, prod-like fixture, 2026-12-04:
+      #   tenant allocation { tableId = 1002; tableRulePriority = 1001; } and
+      #   lane 'access-vlan2' { policyRouting = "none"; } -- the tenant return
+      #   table was 1002 (the p2p interface's slot) instead of its own 1001.
+      #
+      # The allocation's own slot is the table it was given before any lane
+      # table was adopted; `tableRulePriority` is that slot by construction
+      # (`policyRoutingAllocationFor` sets both to 1000 + slot). Removing the
+      # lane table therefore restores it, so a rule built from the allocation and
+      # the table the renderer installs into stay the same modelled fact.
+      withOwnSlotTable =
+        iface:
+        let
+          a = attrsOrEmpty (iface.policyRoutingAllocation or null);
+          own = a.tableRulePriority or null;
+        in
+        if builtins.isInt own && (a.tableId or null) != own then
+          iface // { policyRoutingAllocation = a // { tableId = own; }; }
+        else
+          iface;
     in
     # THE POLICY'S ACCESS LANE STATES ITS FAMILY TABLES WHERE ITS DEFAULTS EXIST.
     #
@@ -601,9 +628,11 @@ let
     # The interface states `policyRouting = "none"` instead: it carries no
     # modelled policy-table exit, which is a fact, not a missing table to guess.
     else if !(tableHasDefaultOnTarget (lane.tableId or 0)) then
-      withLaneReplacing (
-        (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
-        // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
+      withOwnSlotTable (
+        withLaneReplacing (
+          (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
+          // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
+        )
       )
     else if consistent then
       iface
@@ -653,14 +682,18 @@ let
     else if (lane.policyRouting or null) == "none" then
       # The lane is not a policy scope; a table it does not install into must not
       # still be published next to that declaration.
-      withLaneReplacing (
-        (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
-        // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
+      withOwnSlotTable (
+        withLaneReplacing (
+          (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
+          // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
+        )
       )
     else
-      withLaneReplacing (
-        (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
-        // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
+      withOwnSlotTable (
+        withLaneReplacing (
+          (builtins.removeAttrs lane [ "tableId" "policyRoutingFamilyTable" ])
+          // { policyRouting = "none"; policyRoutingReason = "no-exit-default"; }
+        )
       );
 
   stampTargetLaneTables =
