@@ -106,10 +106,30 @@ nix eval --no-write-lock-file --impure --expr '
       "${traceId}: tenant policy allocation must use semantic interface class ordering"
     && require ((p2pAllocation.allocation or null) == "semantic-interface-class-slot")
       "${traceId}: p2p policy allocation must use semantic interface class ordering"
-    && require ((tenantAllocation.tableId or null) == 1001)
-      "${traceId}: tenant return table must remain 1001 even when p2p runtime name sorts first"
+    # THE TENANT RULE AND THE TABLE THAT HOLDS ITS EXIT ARE ONE FACT.
+    #
+    # This case used to require the tenant allocation to stay 1001 (its own
+    # semantic slot) while the access-edge interface held the internet default
+    # in 1002. That is the shape that stranded tenant traffic: the rendered rule
+    # read the allocation, so it selected a table with no default. Measured on
+    # the cobalt HAT, 2026-12-04:
+    #
+    #   ip route get 1.1.1.1 from 10.2.30.100 -> Network is unreachable
+    #   (the tenant table had return routes but no 0.0.0.0/0; the lane table
+    #   had the default)
+    #   adding the tenant rule `from <prefix> iif <iface> lookup <lane table>`
+    #   made the tenant SYN leave the access.
+    #
+    # What the *ordering* requirement still pins is the rule slot: the tenant
+    # sorts before the access edge (1001 < 1002) whatever table the lane selects.
+    && require ((tenantAllocation.tableRulePriority or null) == 1001)
+      "${traceId}: tenant return rule priority must remain the first semantic slot"
     && require ((p2pAllocation.tableId or null) == 1002)
       "${traceId}: access-edge egress table must remain 1002 even when p2p runtime name sorts first"
+    && require ((tenantAllocation.tableId or null) == (p2pAllocation.tableId or null))
+      "${traceId}: the tenant return table must be the lane table that holds the exit default, not a table without one"
+    && require (builtins.filter (r: (r.dst or null) == "0.0.0.0/0") ((p2pIface.routes or { }).ipv4 or [ ]) != [ ])
+      "${traceId}: the access-edge interface must carry the lane internet default, so the assertion above is not vacuous"
     && require ((tenantAllocation.tableRulePriority or null) < (p2pAllocation.tableRulePriority or null))
       "${traceId}: tenant return rule priority must sort before access-edge egress priority"
     && require ((tenantAllocation.mainSuppressPriority or null) < (p2pAllocation.mainSuppressPriority or null))

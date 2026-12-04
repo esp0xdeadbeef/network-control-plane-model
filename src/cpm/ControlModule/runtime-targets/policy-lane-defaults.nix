@@ -525,16 +525,44 @@ let
           (attrsOrEmpty (route.lane or null)).tableId
         else
           null;
-      allTargetRoutes = builtins.concatMap (
+      # A ROUTE WITHOUT ITS OWN TABLE LANDS IN ITS INTERFACE'S ALLOCATION.
+      #
+      # `normalize-runtime-routes.nix` publishes the internet default of the
+      # downstream selector as `0.0.0.0/0 via 10.1.255.3` with no route-level
+      # `tableId` and no lane table on the route; the canonical projection
+      # installs it into the interface allocation (1002 on p1). Reading only the
+      # route's own table therefore declared the table empty, the guard below
+      # stripped the lane table from BOTH interfaces of the access, and the
+      # tenant's `from <prefix> iif p0 lookup 1001` rule pointed at a table with
+      # no default:
+      #
+      #   FS-380-HDS-020-SDS-010-SMS-050: downstream-selector traffic entering
+      #   from client-edge on p0 must select the same table that contains the p1
+      #   internet default route
+      #
+      # Measured 2026-12-04 on 100.64.0.16 with the FS-380-...-050 lab selected:
+      # p0 lane.tableId=null (alloc 1001), p1 lane.tableId=null (alloc 1002) and
+      # p1 carrying `0.0.0.0/0 via 10.1.255.3` with tableId null.
+      allTargetDefaults = builtins.concatMap (
         other:
-        listOrEmpty ((attrsOrEmpty (other.routes or null)).ipv4 or null)
-        ++ listOrEmpty ((attrsOrEmpty (other.routes or null)).ipv6 or null)
+        let
+          alloc = (attrsOrEmpty (other.policyRoutingAllocation or null)).tableId or null;
+          defaultsOf =
+            family: defaultDst:
+            builtins.filter (route: (route.dst or null) == defaultDst)
+              (listOrEmpty ((attrsOrEmpty (other.routes or null))."ipv${toString family}" or null));
+        in
+        map (route: { inherit route alloc; }) (defaultsOf 4 "0.0.0.0/0" ++ defaultsOf 6 "::/0")
       ) (builtins.attrValues targetInterfaces);
       tableHasDefaultOnTarget =
         tableId:
         builtins.any (
-          route: (route.dst or null) == "0.0.0.0/0" && routeTableOf route == tableId
-        ) allTargetRoutes;
+          entry:
+          let
+            own = routeTableOf entry.route;
+          in
+          (if own == null then entry.alloc else own) == tableId
+        ) allTargetDefaults;
       policyAccessLane = roleForTarget == "policy" && ((lane.kind or null) == "access");
       withLane = updated:
         iface
@@ -701,11 +729,40 @@ let
     let
       effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
       interfaces = attrsOrEmpty (effective.interfaces or null);
+      stamped = builtins.mapAttrs (_ifName: iface: stampLaneTable (target.role or null) interfaces iface) interfaces;
+      # THE RULE READS THE ALLOCATION; THE RENDERER INSTALLS INTO THE LANE TABLE.
+      #
+      # Those two named facts must be the same table. On the FS-380-...-050
+      # downstream selector they were not: the access-edge interface published
+      # `lane.tableId = 1002` (the table its sibling's internet default is
+      # installed into) while its allocation still said 1001, so the rendered
+      # `from 10.1.124.0/24 iif p0 lookup 1001` rule selected a table with no
+      # default:
+      #
+      #   FS-380-HDS-020-SDS-010-SMS-050: downstream-selector traffic entering
+      #   from client-edge on p0 must select the same table that contains the p1
+      #   internet default route
+      #
+      # Measured 2026-12-04 on 100.64.0.16: p0 { alloc 1001, lane 1002 }, p1
+      # { alloc 1002, lane 1002 }. The lane election happens in
+      # `normalize-runtime-routes.nix`, after the allocation was computed, so the
+      # allocation is synced here -- at the last stage, where the published lane
+      # table is final.
+      syncAllocation =
+        iface:
+        let
+          lane = attrsOrEmpty ((attrsOrEmpty (iface.backingRef or null)).lane or null);
+          alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
+        in
+        if builtins.isInt (lane.tableId or null) && (alloc.tableId or null) != lane.tableId then
+          iface // { policyRoutingAllocation = alloc // { tableId = lane.tableId; }; }
+        else
+          iface;
     in
     target
     // {
       effectiveRuntimeRealization = effective // {
-        interfaces = builtins.mapAttrs (_ifName: iface: stampLaneTable (target.role or null) interfaces iface) interfaces;
+        interfaces = builtins.mapAttrs (_ifName: iface: syncAllocation iface) stamped;
       };
     };
 
