@@ -100,8 +100,8 @@ let
   siteNat44SourcePrefixes =
     let
       # When the site models no relation authority, the explicit tenant and
-      # ownership prefixes are the source authority (FS-380-HDS-020-SDS-010
-      # SMS-100: compute the set from explicit semantic authority). When
+      # ownership prefixes are the source authority
+      # (FS-380-HDS-020-SDS-010-SMS-100: compute the set from explicit semantic authority). When
       # relations exist, only tenants with modeled internet egress are sources.
       tenantIsSource = name: internetTenantNames == [ ] || builtins.elem name internetTenantNames;
     in

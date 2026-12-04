@@ -707,7 +707,7 @@ let
       coreTargetName = targetNameForNode coreNodeName;
       requesterTargetName = requesterTargetNameForService requesterServiceName;
       families = listOrEmpty (binding.allowedAddressFamilies or null);
-      # FS-540 SMS-010 / URS 113: the compiler owns and emits the binding's
+      # FS-540-HDS-010-SDS-010-SMS-010 / URS 113: the compiler owns and emits the binding's
       # resolved `egressSurface` ({ kind; uplinks }); the control-plane model
       # consumes it (it does not re-derive the exit from the intent).
       selectedUplinks = egressSurfaces.pinnedSurfaces (attrsOrEmpty (binding.egressSurface or null));
@@ -765,7 +765,7 @@ let
       coreRecursion = attrsOrEmpty (coreRoles.recursion or null);
       egressPolicy = dnsEgressPolicyFor {
         target = coreTarget;
-        # FS-540 SMS-010/045: the resolver source binds to the exit selected for
+        # FS-540-HDS-010-SDS-010-SMS-010/045: the resolver source binds to the exit selected for
         # the recursive relationship, declared by the binding's `egressSurface`.
         # The relation names the exit scope, not the surface; the binding
         # selects the surface deterministically (route order is not authority).
@@ -930,7 +930,7 @@ let
           enabled = true;
           source = "dns-service";
           policyRoutingRequired = true;
-          # FS-540 SMS-010/045: the resolver egress is bound to the selected exit
+          # FS-540-HDS-010-SDS-010-SMS-010/045: the resolver egress is bound to the selected exit
           # surface. The emitted `uplinks` is that selection, and it must equal
           # the policy-routing `selectedUplink` so the renderer sees one complete
           # model-owned selection.
