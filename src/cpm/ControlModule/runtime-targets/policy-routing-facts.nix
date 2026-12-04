@@ -238,27 +238,32 @@ let
     target:
     let
       interfaces = interfacesOf target;
+      # THE FAMILY IS THE LIST THE MODEL PUT THE ROUTE IN.
+      #
+      # A route record does not restate its family; the collection does
+      # (`routes.ipv4` / `routes.ipv6`), and that is a model fact, not a property
+      # of the address text. Consumers get it beside the prefix so no one has to
+      # look for a colon.
       routesOf =
         name:
         let
           iface = attrsOrEmpty interfaces.${name};
+          routes = attrsOrEmpty (iface.routes or null);
+          familyEntries =
+            family: dstField:
+            map
+              (route: { inherit family; prefix = route.dst or null; access = (attrsOrEmpty (route.intent or null)).accessNode or null; })
+              (if builtins.isList (routes.${dstField} or null) then routes.${dstField} else [ ]);
         in
-        (if builtins.isList ((attrsOrEmpty (iface.routes or null)).ipv4 or null) then iface.routes.ipv4 else [ ])
-        ++ (if builtins.isList ((attrsOrEmpty (iface.routes or null)).ipv6 or null) then iface.routes.ipv6 else [ ]);
+        familyEntries 4 "ipv4" ++ familyEntries 6 "ipv6";
       accessRoutes =
         builtins.concatMap (name: routesOf name) (namesOf interfaces);
       prefixesForAccess =
         access:
         lib.unique (
-          builtins.filter builtins.isString (
+          builtins.filter (entry: builtins.isString entry.prefix) (
             map
-              (
-                route:
-                if ((attrsOrEmpty (route.intent or null)).accessNode or null) == access then
-                  route.dst or null
-                else
-                  null
-              )
+              (entry: if entry.access == access then { inherit (entry) family prefix; } else null)
               accessRoutes
           )
         );
