@@ -23,7 +23,12 @@ expr_file="$(mktemp)"
 out_json="$(mktemp)"
 err_log="$(mktemp)"
 py_file="$(mktemp)"
-trap 'rm -f "'"${archive_json}"'" "'"${expr_file}"'" "'"${out_json}"'" "'"${err_log}"'" "'"${py_file}"'"' EXIT
+lab_dir="$(mktemp -d)"
+cleanup() {
+  rm -f "${archive_json}" "${expr_file}" "${out_json}" "${err_log}" "${py_file}"
+  rm -rf "${lab_dir}"
+}
+trap cleanup EXIT
 
 flake-archive-offline --json "path:${repo_root}" > "${archive_json}"
 
@@ -44,7 +49,7 @@ cat > "${expr_file}" <<'NIX'
 let
   flake = builtins.getFlake ("path:" + builtins.getEnv "REPO_ROOT");
   lib = flake.inputs.nixpkgs.lib;
-  lab = builtins.getEnv "LAB_PATH" + "/current-lab";
+  lab = builtins.getEnv "LAB_PATH";
   out = flake.lib.x86_64-linux.compileAndBuildFromPaths {
     inputPath = lab + "/intent.nix";
     inventoryPath = lab + "/inventory-nixos.nix";
@@ -133,7 +138,22 @@ print(
 )
 PYX
 
-REPO_ROOT="${repo_root}" LAB_PATH="${labs_path}" \
+# THE FIXTURE IS GENERATED, NOT WHATEVER `current-lab` HAPPENS TO HOLD.
+#
+# This case compiles the FS-380-HDS-020-SDS-010 internet-mode lab, but it used to
+# compile `<locked network-labs>/current-lab` -- a single, shared selection that
+# any other lane may rewrite (the HAT loop selects its own lab there). When the
+# HAT selection was current, the policy target simply had no
+# `--access-client-edge--uplink-<x>` interface and the case died in
+# `builtins.head` on an empty list, which reads as a model defect and is not one.
+# The lab is selected deterministically here, exactly as the sibling FS-380
+# cases do, so the shipped invariant is the only variable.
+mkdir -p "${lab_dir}/lab"
+ln -s "${labs_path}/GAMP" "${lab_dir}/lab/GAMP"
+NETWORK_LABS_CURRENT_LAB_DIR="${lab_dir}/lab/current-lab" \
+  bash "${labs_path}/scripts/select-current-lab.sh" SIT FS-380-HDS-020-SDS-010 >/dev/null
+
+REPO_ROOT="${repo_root}" LAB_PATH="${lab_dir}/lab/current-lab" \
   nix eval --no-write-lock-file \
     --extra-experimental-features 'nix-command flakes' \
     --impure --json -f "${expr_file}" > "${out_json}" 2> "${err_log}" \
