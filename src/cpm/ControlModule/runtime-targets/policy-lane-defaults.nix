@@ -360,13 +360,38 @@ let
           # access-uplink lane is an exit surface and its default is the
           # egress-lane complement (FS-315/FS-550), never an ingress copy.
           isAccessLane = laneKind iface == "access";
+          # AN INGRESS COPY BELONGS TO THE INTERFACE THE FLOW ENTERS ON.
+          #
+          # `rules` is the target's whole accept set. Iterating it for every
+          # interface gave each access lane a copy of every other lane's ingress
+          # default, each carrying the sibling lane's own access/table:
+          #
+          #   measured 2026-12-04 with compileAndBuild on the cobalt model,
+          #   policy's access-clients interface, defaults on 0.0.0.0/0:
+          #     via 10.1.0.45 lane access-clients-vpn table 1001
+          #     via 10.1.0.47 lane access-clients-vpn table 1001
+          #     via 10.1.0.49 lane access-iot         table 1002
+          #     ... (8 defaults in total)
+          #   and only the two carrying `access-clients` (via 10.1.0.43 and
+          #   10.1.0.41) can be installed in the lane's own table 1004. The
+          #   renderer installs a default on the device its gateway names, so
+          #   the six sibling copies landed in the uplink tables and table 1004
+          #   stayed without an exit default:
+          #     `ip route get 1.1.1.1 from 10.2.30.100` -> Network is unreachable
+          #     tenant https -> 000
+          #
+          # Only the rules whose `fromInterface` is this interface can install
+          # a default here; the sibling lanes get their own copies on their own
+          # ingress interfaces.
+          ownRuntimeName = iface.runtimeIfName or ifName;
+          ownRules = builtins.filter (rule: (rule.fromInterface or null) == ownRuntimeName) rules;
           entries = builtins.filter (route: route != null) (
             builtins.concatMap
               (rule: [
                 (ingressDefault 4 rule)
                 (ingressDefault 6 rule)
               ])
-              rules
+              ownRules
           );
         in
         if entries == [ ] || !isAccessLane then
