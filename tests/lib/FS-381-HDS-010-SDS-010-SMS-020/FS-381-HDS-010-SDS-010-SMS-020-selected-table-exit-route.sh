@@ -90,6 +90,56 @@ compile_fixture() {
 # interface's own policy table, so the interface allocation is the authority.
 flatten_defaults() {
   jq -r '
+    def ip4: split(".") | map(tonumber);
+    def hexval:
+      . as $h
+      | reduce ($h | explode[]) as $c (0;
+          . * 16
+          + (if $c >= 48 and $c <= 57 then $c - 48
+             elif $c >= 97 and $c <= 102 then $c - 87
+             elif $c >= 65 and $c <= 70 then $c - 55
+             else 0 end));
+    # A default is installable on an interface only when its gateway is on that
+    # interface link (or it names no gateway). FS-310-HDS-020-SDS-010-SMS-060
+    # normalizes the next hop from gateway, outgoing interface and onlink state;
+    # a record whose gateway belongs to a sibling interface is not installed
+    # there, so it cannot evict the sibling record through `ip route replace`.
+    def on_link($addr; $via; $family):
+      if $addr == null or $via == null then false
+      else ($addr | split("/")) as $p
+      | ($p[1] | tonumber) as $len
+      | if $family == 4 then
+          ($p[0] | ip4) as $i
+          | ($via | ip4) as $v
+          | if $len == 31 then
+              ($i[0] == $v[0] and $i[1] == $v[1] and $i[2] == $v[2]
+               and (($i[3] / 2 | floor) == ($v[3] / 2 | floor)))
+            elif $len >= 32 then
+              $i == $v
+            elif $len >= 24 then
+              ($i[0] == $v[0] and $i[1] == $v[1] and $i[2] == $v[2]
+               and (($i[3] / pow(2; 32 - $len) | floor) == ($v[3] / pow(2; 32 - $len) | floor)))
+            elif $len >= 16 then
+              ($i[0] == $v[0] and $i[1] == $v[1]
+               and (($i[2] / pow(2; 24 - $len) | floor) == ($v[2] / pow(2; 24 - $len) | floor)))
+            else
+              $i[0] == $v[0]
+            end
+        else
+          ($p[0] | split(":")) as $i
+          | ($via | split(":")) as $v
+          | if $len == 127 then
+              ($i[0:7] == $v[0:7]
+               and ((($i[7] // "0" | hexval) / 2 | floor) == (($v[7] // "0" | hexval) / 2 | floor)))
+            elif $len >= 128 then
+              $i == $v
+            else
+              ($i[0] == $v[0] and $i[1] == $v[1]
+               and ($len <= 32 or $i[2] == $v[2])
+               and ($len <= 48 or $i[3] == $v[3]))
+            end
+        end
+      end;
     [ .control_plane_model.data[][] ][0] as $site
     | $site.runtimeTargets as $targets
     | [ $targets | to_entries[] as $t
@@ -121,6 +171,9 @@ flatten_defaults() {
           , dst: .dst
           , metric: (.metric // 50)
           , policyOnly: (.policyOnly // false)
+          , installable: (((.via4 // .via6 // null) == null)
+              or on_link($i.value.addr4; (.via4 // null); 4)
+              or on_link($i.value.addr6; (.via6 // null); 6))
           , intentKind: (.intent.kind // null)
           }
       ]
@@ -225,7 +278,8 @@ for fixture in "${fixtures[@]}"; do
 
   # ---- (2) no two interfaces compete for one (table, family) default -----
   clashes="$(jq -r '
-    group_by([.target, .table, .family, .dst, .metric])
+    map(select(.installable))
+    | group_by([.target, .table, .family, .dst, .metric])
     | map(select(([.[].iface] | unique | length) > 1))
     | .[]
     | "\(.[0].target): table \(.[0].table) \(.[0].dst) metric \(.[0].metric) claimed by \([.[].iface] | unique | join(", "))"
