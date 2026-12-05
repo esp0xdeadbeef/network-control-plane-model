@@ -1,3 +1,12 @@
+# FS-465 Layer Boundary Contract: the overlay transport contract applies to
+# every selected overlay technology, including Nebula and WireGuard.
+#
+# FS-470-HDS-010-SDS-010-SMS-090 owns the WireGuard provider-contract instance.
+# This module resolves the MTU of ANY modeled overlay -- a provider contract's
+# `profile.generatedPeer.mtu` or a Nebula overlay's modeled tun MTU -- and binds
+# one resolved contract onto the source access advertisements, naming the
+# technology that supplied it. Two technologies on one advertisement, or two
+# values from one technology, fail closed instead of choosing a source.
 { lib, ipam, siteOverlays }:
 
 let
@@ -5,14 +14,24 @@ let
 
   canonicalPrefix = prefix: ipam.canonicalNetworkPrefix prefix;
 
+  providerMtu =
+    ov:
+    let
+      wg = ((ov.providerContract or { }).profile or { }).generatedPeer.mtu or null;
+      nebula = ((ov.nebula or { }).tun or { }).mtu or null;
+    in
+    if builtins.isInt wg && wg > 0 then
+      wg
+    else if builtins.isInt nebula && nebula > 0 then
+      nebula
+    else
+      null;
+
   overlayMtuSources = lib.concatMap
     (overlayName:
       let
         ov = siteOverlays.${overlayName} or { };
         pc = ov.providerContract or { };
-        profile = pc.profile or { };
-        generatedPeer = profile.generatedPeer or { };
-        mtu = generatedPeer.mtu or null;
         nat = pc.nat or { };
         nat4 = nat.ipv4 or { };
         nat6 = nat.ipv6 or { };
@@ -22,11 +41,13 @@ let
           if builtins.isList (nat6.sourceCidrs or null) then nat6.sourceCidrs else [ ];
         prefixes4 = builtins.filter (prefix: prefix != null) (map canonicalPrefix sourceCidrs4);
         prefixes6 = builtins.filter (prefix: prefix != null) (map canonicalPrefix sourceCidrs6);
+        mtu = providerMtu ov;
+        provider = ov.provider or null;
       in
-      if builtins.isInt mtu && mtu > 0 then
-        lib.optionals (prefixes4 != [ ] || prefixes6 != [ ]) [
+      if mtu != null && (prefixes4 != [ ] || prefixes6 != [ ]) then
+        [
           {
-            inherit overlayName mtu prefixes4 prefixes6;
+            inherit overlayName mtu provider prefixes4 prefixes6;
           }
         ]
       else
@@ -43,8 +64,7 @@ let
             // {
               ${prefix} = (inner.${prefix} or [ ]) ++ [
                 {
-                  mtu = src.mtu;
-                  overlayName = src.overlayName;
+                  inherit (src) mtu overlayName provider;
                 }
               ];
             })
@@ -56,31 +76,40 @@ let
   sources4 = sourcesByPrefix "prefixes4";
   sources6 = sourcesByPrefix "prefixes6";
 
-  resolveMtu = sources:
+  describeSource =
+    source:
+    "${source.provider or "unnamed"}/${source.overlayName}=${toString source.mtu}";
+
+  resolveMtu =
+    context: sources:
     let
       distinctMtus = lib.unique (map (source: source.mtu) sources);
       overlays = lib.unique (map (source: source.overlayName) sources);
+      providers = lib.unique (
+        builtins.filter (provider: builtins.isString provider && provider != "") (
+          map (source: source.provider) sources
+        )
+      );
     in
     if distinctMtus == [ ] then
       null
-    else if builtins.length distinctMtus == 1 then
+    else if builtins.length distinctMtus == 1 && builtins.length providers == 1 then
       {
         value = builtins.head distinctMtus;
         source = "inventory-overlay";
-        sourceService = "wireguard";
+        sourceService = builtins.head providers;
         sourceOverlays = overlays;
       }
     else
       {
         diagnostic = {
-          traceId = "FS-470-HDS-010-SDS-010-SMS-090";
+          traceId = "FS-465-HDS-010-SDS-010-SMS-010";
           code = "ACCESS_OVERLAY_PATH_MTU_AMBIGUOUS";
           sourceLayer = "inventory";
           message =
-            "Access subnet maps to multiple WireGuard overlays with different tunnel MTU values: "
-            + lib.concatStringsSep ", " (
-              map (source: "${source.overlayName}=${toString source.mtu}") sources
-            );
+            context
+            + ": "
+            + lib.concatStringsSep ", " (map describeSource sources);
         };
       };
 
@@ -92,7 +121,9 @@ let
     else
       let
         subnet = canonicalPrefix (advertisement.subnet or "");
-        resolved = if subnet == null then null else resolveMtu (sources4.${subnet} or [ ]);
+        resolved = if subnet == null then null else resolveMtu
+          "Access subnet maps to overlay MTU sources that do not resolve to one technology"
+          (sources4.${subnet} or [ ]);
       in
       if resolved == null then
         advertisement
@@ -114,41 +145,10 @@ let
       let
         prefixes = if builtins.isList (advertisement.prefixes or null) then advertisement.prefixes else [ ];
         canonicalPrefixes = builtins.filter (prefix: prefix != null) (map canonicalPrefix prefixes);
-        resolved =
-          if canonicalPrefixes == [ ] then
-            null
-          else
-            let
-              perPrefix = map (prefix: resolveMtu (sources6.${prefix} or [ ])) canonicalPrefixes;
-              distinctMtus = lib.unique (
-                map (contract: contract.value or null) (builtins.filter (contract: contract != null && contract ? value) perPrefix)
-              );
-              overlays = lib.unique (
-                lib.concatMap (contract: contract.sourceOverlays or [ ]) (builtins.filter (contract: contract != null && contract ? value) perPrefix)
-              );
-              ambiguities = builtins.filter (contract: contract != null && contract ? diagnostic) perPrefix;
-            in
-            if ambiguities != [ ] then
-              { diagnostic = (builtins.head ambiguities).diagnostic; }
-            else if distinctMtus == [ ] then
-              null
-            else if builtins.length distinctMtus == 1 then
-              {
-                value = builtins.head distinctMtus;
-                source = "inventory-overlay";
-                sourceService = "wireguard";
-                sourceOverlays = overlays;
-              }
-            else
-              {
-                diagnostic = {
-                  traceId = "FS-470-HDS-010-SDS-010-SMS-090";
-                  code = "ACCESS_OVERLAY_PATH_MTU_AMBIGUOUS";
-                  sourceLayer = "inventory";
-                  message =
-                    "Router advertisement advertises prefixes that map to different WireGuard overlay MTU values";
-                };
-              };
+        sources = lib.concatMap (prefix: sources6.${prefix} or [ ]) canonicalPrefixes;
+        resolved = resolveMtu
+          "Router advertisement prefixes map to overlay MTU sources that do not resolve to one technology"
+          sources;
       in
       if resolved == null then
         advertisement
@@ -176,5 +176,5 @@ let
       advertisements;
 in
 {
-  inherit bindAdvertisements overlayMtuSources;
+  inherit bindAdvertisements overlayMtuSources providerMtu resolveMtu;
 }
