@@ -395,7 +395,7 @@ let
   emitOutput = import ./Site/build-data/output.nix;
 
   hostManagement = import ./Site/build-data/host-management.nix {
-    inherit lib enterpriseName siteName siteId siteAttrs inventory;
+    inherit lib enterpriseName siteName siteId siteAttrs inventory runtimeTargets;
   };
 in
 if validatePPPoEContracts then

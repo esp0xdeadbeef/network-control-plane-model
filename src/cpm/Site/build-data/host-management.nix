@@ -4,6 +4,7 @@
 , siteId
 , siteAttrs
 , inventory
+, runtimeTargets ? { }
 ,
 }:
 
@@ -28,10 +29,25 @@ let
   bindingFor = hostName:
     let host = deploymentHosts.${hostName};
     in if builtins.isAttrs (host.hostManagement or null) then host.hostManagement else null;
+  # The requirement is SITE-scoped: the binding host must be one of the hosts
+  # this site's runtime targets are placed on. Matching on the logical interface
+  # name alone made every site in one artifact bind to the same host, so the
+  # renderer saw two site records selecting one deployment host and suppressed
+  # the output as ambiguous.
+  siteDeploymentHostNames = lib.unique (
+    builtins.filter (hostName: hostName != null) (
+      map
+        (target: (target.placement or { }).host or null)
+        (builtins.attrValues runtimeTargets)
+    )
+  );
   matchingHostNames = builtins.filter
     (hostName:
       let binding = bindingFor hostName;
-      in binding != null && (binding.logicalInterface or null) == logicalInterface)
+      in
+      builtins.elem hostName siteDeploymentHostNames
+      && binding != null
+      && (binding.logicalInterface or null) == logicalInterface)
     sortedHostNames;
 
   mkDiagnostic = code: reason: message: {
