@@ -1,0 +1,225 @@
+# Canonical firewall rules, published by the producer.
+#
+# WHY
+# ---
+# FS-310-HDS-010-SDS-010-SMS-110: a renderer must fail the render rather than emit
+# a rule whose policy authority is missing. `firewall/policy/**` decided WHICH
+# rules exist and was deleted; it now throws, naming this collection. Nothing
+# published it, so every target that needs a firewall was unrenderable.
+#
+# SHAPE: THE MODEL'S OWN WORDS, NOT NFT SYNTAX
+# --------------------------------------------
+# A rule says what the model already states about it. Nothing here is an nft
+# expression: the renderer spells these into nft text, exactly as it spells
+# `canonicalPolicyRules` into `[RoutingPolicyRule]`. Which traffic is admitted is
+# the model's; spelling it is the target's.
+#
+#   { target; enterprise; site;
+#     forwardPairs; inputPairs;                     # admitted traffic
+#     natInterfaces4; nat4SourcePrefixes;           # masquerade out of these
+#     nat6Interfaces; nat6SourcePrefixes;
+#     runtimeAddressSets; }                         # runtime-deferred addresses
+#
+# A pair is:
+#
+#   { iifname; oifname?; action; matches?; sourcePrefixes?; connectionState?; comment; }
+#
+#   iifname/oifname   the RENDERED interfaces (what nft's iifname/oifname take)
+#   action            accept | drop, from the model's relation verdict
+#   matches           the relation's traffic matches ({ proto; dports; family })
+#   sourcePrefixes    the modelled source scope ({ prefix; family })
+#   connectionState   established,related for a bounded return
+#
+# Those are the fields the renderer's emitter already understands
+# (`renderRawMatch`, `sourcePrefixMatch`, `connectionState`), so the mapping is a
+# split, not a decision.
+#
+# FORWARD VS INPUT
+# ----------------
+# A rule whose egress interface is this target's own tenant/edge surface admits
+# traffic TO THE BOX (a client reaching its resolver), so it is an input pair and
+# carries no `oifname`. Everything else is forwarded.
+#
+# ABSENT IS OMITTED, NOT NULL -- the same rule `canonical-policy-rules.nix`
+# follows: the realized contract states an optional field by absence and reports
+# an explicit `null` as a shape mismatch.
+{ lib }:
+cpm:
+let
+  attrsOrEmpty = value: if builtins.isAttrs value then value else { };
+  listOrEmpty = value: if builtins.isList value then value else [ ];
+
+  interfacesOf =
+    target: attrsOrEmpty (attrsOrEmpty (target.effectiveRuntimeRealization or null).interfaces or null);
+
+  renderedNameFor =
+    interfaces: name:
+    let
+      iface = attrsOrEmpty interfaces.${name};
+      rendered = iface.renderedIfName or null;
+    in
+    if builtins.isString rendered && rendered != "" then
+      rendered
+    else if builtins.isString (iface.runtimeIfName or null) && iface.runtimeIfName != "" then
+      iface.runtimeIfName
+    else
+      name;
+
+  # A rendered name is a local (host-facing) surface when the modelled interface
+  # behind it is a tenant attachment: the box terminates that traffic, it does not
+  # forward it. Derived from the model's own `sourceKind`, never from the name.
+  localRenderedNames =
+    interfaces:
+    let
+      names = builtins.attrNames interfaces;
+      local =
+        name:
+        let
+          iface = attrsOrEmpty interfaces.${name};
+        in
+        (iface.sourceKind or null) == "tenant"
+        || (attrsOrEmpty (iface.interfaceClass or null)).serviceFacing or false;
+    in
+    map (name: renderedNameFor interfaces name) (builtins.filter local names);
+
+  attrOr =
+    name: value:
+    if builtins.isAttrs value && value ? ${name} && value.${name} != null then
+      { ${name} = value.${name}; }
+    else
+      { };
+
+  matchesOf =
+    rule:
+    let
+      matches = builtins.filter builtins.isAttrs (listOrEmpty (rule.matches or null));
+    in
+    if matches == [ ] then { } else { matches = matches; };
+
+  sourcePrefixesOf =
+    rule:
+    let
+      prefixes = builtins.filter (
+        entry: builtins.isAttrs entry && builtins.isString (entry.prefix or null)
+      ) (listOrEmpty (rule.sourcePrefixes or null));
+    in
+    if prefixes == [ ] then { } else { sourcePrefixes = prefixes; };
+
+  commentOf =
+    rule:
+    let
+      comment = rule.comment or rule.relationId or null;
+    in
+    if builtins.isString comment && comment != "" then { comment = comment; } else { };
+
+  pairOf =
+    rule:
+    {
+      iifname = rule.fromInterface;
+      action = if (rule.action or null) == "accept" then "accept" else "drop";
+    }
+    // (if builtins.isString (rule.toInterface or null) then { oifname = rule.toInterface; } else { })
+    // matchesOf rule
+    // sourcePrefixesOf rule
+    // attrOr "connectionState" rule
+    // commentOf rule;
+
+  usableRule =
+    rule:
+    builtins.isAttrs rule && builtins.isString (rule.fromInterface or null) && rule.fromInterface != "";
+
+  forwardingRulesOf =
+    target:
+    builtins.filter usableRule (listOrEmpty ((attrsOrEmpty (target.forwardingIntent or null)).rules or null));
+
+  pairsForTarget =
+    target:
+    let
+      interfaces = interfacesOf target;
+      local = localRenderedNames interfaces;
+      isInput = rule: builtins.elem (rule.toInterface or null) local;
+      rules = forwardingRulesOf target;
+    in
+    {
+      inputPairs = builtins.filter isInput rules;
+      forwardPairs = builtins.filter (rule: !(isInput rule)) rules;
+    };
+
+  natOf =
+    target:
+    let
+      nat = attrsOrEmpty (target.natIntent or null);
+      strings = value: builtins.filter (entry: builtins.isString entry && entry != "") (listOrEmpty value);
+    in
+    {
+      natInterfaces4 = strings (nat.masqueradeInterfaces4 or null);
+      nat4SourcePrefixes = strings (nat.masqueradeSourcePrefixes4 or null);
+      nat6Interfaces = strings (nat.masqueradeInterfaces6 or null);
+      nat6SourcePrefixes = strings (nat.masqueradeSourcePrefixes6 or null);
+    };
+
+  # ONE RULE, ONE ENTRY: two relations authorizing the same traffic state the same
+  # command, and publishing it twice makes a renderer emit two identical nft lines.
+  dedupe =
+    pairs:
+    let
+      keyed = builtins.groupBy (pair: builtins.toJSON pair) pairs;
+    in
+    map (key: builtins.head keyed.${key}) (builtins.sort builtins.lessThan (builtins.attrNames keyed));
+
+  entryFor =
+    entryName: entry:
+    let
+      target = entry.target;
+      pairs = pairsForTarget target;
+      nat = natOf target;
+    in
+    if
+      pairs.inputPairs == [ ]
+      && pairs.forwardPairs == [ ]
+      && nat.natInterfaces4 == [ ]
+      && nat.nat6Interfaces == [ ]
+    then
+      null
+    else
+      {
+        target = entryName;
+        inherit (entry) enterprise site;
+        forwardPairs = dedupe (map pairOf pairs.forwardPairs);
+        # AN INPUT PAIR HAS NO EGRESS INTERFACE. The target terminates this
+        # traffic, so the ingress is the whole address; leaving `oifname` on it
+        # would make the emitter check a chain it is not in.
+        inputPairs = dedupe (map (rule: builtins.removeAttrs (pairOf rule) [ "oifname" ]) pairs.inputPairs);
+        inherit (nat) natInterfaces4 nat4SourcePrefixes nat6Interfaces nat6SourcePrefixes;
+        # EXPLICITLY EMPTY: a rule whose address is learned at runtime names an nft
+        # set here instead of carrying an address. No modelled rule needs one
+        # today, and an empty set says that instead of leaving a consumer to guess.
+        runtimeAddressSets = { };
+      };
+
+  enterpriseNames = lib.sort builtins.lessThan (builtins.attrNames (cpm.data or { }));
+
+  allEntries = builtins.concatMap (
+    enterprise:
+    let
+      sites = attrsOrEmpty (cpm.data.${enterprise} or null);
+    in
+    builtins.concatMap (
+      site:
+      let
+        targets = attrsOrEmpty (attrsOrEmpty (sites.${site} or null).runtimeTargets or null);
+      in
+      builtins.concatMap (
+        targetName:
+        let
+          entry = entryFor targetName {
+            inherit enterprise site;
+            target = targets.${targetName};
+          };
+        in
+        if entry == null then [ ] else [ entry ]
+      ) (lib.sort builtins.lessThan (builtins.attrNames targets))
+    ) (lib.sort builtins.lessThan (builtins.attrNames sites))
+  ) enterpriseNames;
+in
+lib.sort (a: b: a.target < b.target) allEntries

@@ -210,13 +210,14 @@
               # target carries policy scope and the bundle publishes none, so every
               # assembly path publishes it. Kept identical to src/main.nix.
               canonicalPolicyRules = import ./src/cpm/canonical-policy-rules.nix { inherit lib; } cpm;
+              canonicalFirewallRules = import ./src/cpm/canonical-firewall-rules.nix { inherit lib; } cpm;
               # `model` is the same value as `control_plane_model`: a consumer names
               # the thing it wants rather than the stage that produced it, so a
               # renderer reading model fields is not confused with one reading the
               # plain CPM (RR_RAW_CPM_INPUT).
               result = {
-                model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules; };
-                control_plane_model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules; };
+                model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules canonicalFirewallRules; };
+                control_plane_model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules canonicalFirewallRules; };
                 endpointInventory = inventory;
                 forwardingOut = input;
                 inherit deploymentHosts;
@@ -368,6 +369,8 @@
                 import ./src/cpm/canonical-forwarding.nix { inherit lib; } controlPlaneModel;
               canonicalPolicyRules =
                 import ./src/cpm/canonical-policy-rules.nix { inherit lib; } controlPlaneModel;
+              canonicalFirewallRules =
+                import ./src/cpm/canonical-firewall-rules.nix { inherit lib; } controlPlaneModel;
               normalizedControlPlaneModel = controlPlaneModel // {
                 inherit
                   canonicalInterfaces
@@ -377,6 +380,7 @@
                   canonicalRuntimeTargets
                   canonicalForwarding
                   canonicalPolicyRules
+                  canonicalFirewallRules
                   ;
                 meta = existingMeta // {
                   layerEntry = layerEntryMeta;

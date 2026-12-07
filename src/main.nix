@@ -38,6 +38,8 @@ let
   # because the renderer no longer constructs it and fails closed when a target
   # carries policy scope and the bundle publishes none.
   canonicalPolicyRules = import ./cpm/canonical-policy-rules.nix { inherit lib; } cpm;
+  # FS-310-HDS-010-SDS-010-SMS-110: the firewall rule set, in the model vocabulary.
+  canonicalFirewallRules = import ./cpm/canonical-firewall-rules.nix { inherit lib; } cpm;
 
   deploymentHosts = if inventory ? deployment && inventory.deployment ? hosts then inventory.deployment.hosts else { };
   hatEndpointAssignment = import ./cpm/hat-endpoint-assignment.nix {
@@ -54,8 +56,8 @@ let
     # into the plain CPM, which RR_RAW_CPM_INPUT forbids. Publishing a neutral alias
     # lets a consumer name the thing it wants instead of the stage that produced it.
     # Same value under both names; nothing about the artifact changes.
-    model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules; };
-    control_plane_model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules; };
+    model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules canonicalFirewallRules; };
+    control_plane_model = cpm // { inherit canonicalInterfaces canonicalRoutes canonicalOverlays canonicalSites canonicalRuntimeTargets canonicalForwarding canonicalPolicyRules canonicalFirewallRules; };
     endpointInventory = inventory;
     inherit deploymentHosts;
   }
