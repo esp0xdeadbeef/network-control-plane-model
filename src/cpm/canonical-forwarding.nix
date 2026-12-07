@@ -36,6 +36,14 @@
 { lib }:
 cpm:
 let
+  # FS-170-HDS-010-SDS-010-SMS-030: "equivalent" is the model's own predicate,
+  # the same one the precedence check uses. A relation id and a priority do not
+  # make two rules equivalent -- the concrete ingress/egress pair, family,
+  # traffic type, matches, intent and resolved source scope do. De-duplicating
+  # on the relation id alone collapsed nine distinct `deny-sitea-dns-to-uplinks`
+  # rules into one, and the renderer never saw the other eight.
+  inherit (import ./firewall-intent/precedence.nix { }) policyEquivalenceKey;
+
   enterpriseNames = builtins.attrNames (cpm.data or { });
 
   targetPairs = builtins.concatMap (
@@ -88,7 +96,13 @@ let
     }) rules
   ) targetPairs;
 
-  keyOf = entry: "${entry.target}/${toString entry.relationId}/${toString entry.priority}/${toString entry.direction}";
+  keyOf =
+    entry:
+    builtins.toJSON [
+      entry.target
+      entry.direction
+      (policyEquivalenceKey entry.facts)
+    ];
 in
 {
   relations = builtins.sort

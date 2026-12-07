@@ -152,6 +152,11 @@ let
       throw "network-control-plane-model: policy deny is unreachable because an earlier broad allow shadows it: ${builtins.concatStringsSep "; " result.violations}";
 in
 {
+  # The model's definition of "the same policy record". `canonicalForwarding`
+  # uses it so its de-duplication and the precedence check agree on identity:
+  # two rules that differ in interfaces, family, traffic type, matches, intent
+  # or resolved source scope are not interchangeable decisions.
+  inherit policyEquivalenceKey;
   sortEntries = entries: builtins.map sortEntry entries;
   assertNoShadowedPolicyDenies = entries: builtins.all checkTarget entries;
 }
