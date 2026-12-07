@@ -1,0 +1,325 @@
+# Canonical policy rules, published by the producer alongside canonical routes.
+#
+# WHY
+# ---
+# FS-310-HDS-040-SDS-010-SMS-101: "CanonicalRoutes carried destinations and
+# tables; nothing carried the ordered rule set that selects a table." Every
+# renderer therefore built the rule set itself, and those lines decided *which
+# policy exists*: a tenant scope before its lanes, a suppress-main before its
+# lookup, which ingress carries a scope. That is model meaning owned by the
+# compiler / NFM / CPM, not target mechanics.
+#
+# The renderer now refuses to construct it: a target that carries policy scope
+# (any interface publishes an allocation table or a lane table) and whose bundle
+# publishes no plan fails closed with
+#
+#   FS-310-HDS-040-SDS-010-SMS-101: the bundle publishes no 'canonicalPolicyRules'
+#   for target '<t>', which carries policy scope
+#
+# This file is the producer half: the plan is a projection of facts the CPM
+# already publishes, spelled once.
+#
+# SHAPE
+# -----
+# One entry per (target, ingress interface, priority, table, source scope,
+# family):
+#
+#   { target, enterprise, site, interface, iif,
+#     priority, table, from?, family?, suppressPrefixLength? }
+#
+#   target    the runtime-target identity canonicalRoutes/canonicalRuntimeTargets
+#             already publish, so a renderer slices by the same key
+#   interface the modelled interface whose policyRoutingAllocation the rule
+#             serves (provenance; not a kernel concept)
+#   iif       the RENDERED ingress interface name -- the system name networkd's
+#             `[RoutingPolicyRule] IncomingInterface=` takes, which is exactly
+#             the name `policyRoutingSources` / `policyRoutingSourcePrefixes`
+#             are keyed by
+#   from      the source scope the rule selects on: a prefix, or the path of a
+#             runtime-published delegation (the address does not exist yet)
+#   family    4/6 when the model stated one; absent means both
+#
+# NOTHING HERE IS DERIVED FROM TOPOLOGY, NAMES OR ORDER
+# -----------------------------------------------------
+# Every input is a fact this producer already publishes and owns:
+#
+#   policyRoutingAllocation      the table and the three priorities the model
+#                                assigned to the interface
+#   policyRoutingSources         which interfaces feed that table
+#                                (runtime-targets/policy-routing-facts.nix)
+#   policyRoutingSourcePrefixes  the source prefixes each ingress selects
+#                                (FS-380-HDS-020-SDS-010-SMS-050)
+#   renderedIfName               the name the target realizes
+#
+# The three emitted rule families are the two the renderer used to build, in the
+# same order and with the same priorities:
+#
+#   1. select the lane table on the ingress            (tableRulePriority)
+#   2. suppress main on the ingress                    (mainSuppressPriority,
+#      table 254, SuppressPrefixLength 0 -- without it a main-table route is a
+#      bypass around policy, the whole reason the rule exists)
+#   3. the same pair scoped by `from` when the model published a source scope
+#
+# A runtime-published delegation (sourceFile) is emitted under
+# `dynamicRulePriority`, the priority the model reserves for it, so a static
+# prefix rule and a file-backed one never collide.
+{ lib }:
+cpm:
+let
+  attrsOrEmpty = value: if builtins.isAttrs value then value else { };
+  listOrEmpty = value: if builtins.isList value then value else [ ];
+
+  isInt = value: builtins.isInt value;
+
+  interfacesOf = target: attrsOrEmpty (attrsOrEmpty (target.effectiveRuntimeRealization or null).interfaces or null);
+
+  # The name the target realizes this interface as. The two published scope maps
+  # are keyed by it, so the plan is spelled in the same vocabulary.
+  renderedNameFor =
+    interfaces: name:
+    let
+      iface = attrsOrEmpty interfaces.${name};
+      rendered = iface.renderedIfName or null;
+    in
+    if builtins.isString rendered && rendered != "" then
+      rendered
+    else if builtins.isString (iface.runtimeIfName or null) && iface.runtimeIfName != "" then
+      iface.runtimeIfName
+    else
+      name;
+
+  allocationFor =
+    iface:
+    let
+      alloc = attrsOrEmpty (iface.policyRoutingAllocation or null);
+      lane = attrsOrEmpty (attrsOrEmpty (iface.backingRef or null).lane or null);
+    in
+    {
+      tableId = if isInt (alloc.tableId or null) then alloc.tableId else null;
+      tableRulePriority = alloc.tableRulePriority or null;
+      dynamicRulePriority = alloc.dynamicRulePriority or null;
+      mainSuppressPriority = alloc.mainSuppressPriority or null;
+      # A lane may publish the table without an interface allocation; the table
+      # is still a policy scope the renderer must be handed a plan for.
+      laneTableId = if isInt (lane.tableId or null) then lane.tableId else null;
+    };
+
+  positiveIntOr =
+    fallback: value:
+    if isInt value && value > 0 then value else fallback;
+
+  # ABSENT IS OMITTED, NOT NULL.
+  #
+  # The realized contract states an optional rule field by absence
+  # (`scope = "optional"`), and its shape check reports an explicit `null` as a
+  # mismatch: measured, a producer that wrote `from = null` and `family = null`
+  # failed F7 with "shape mismatch (null,string)" on both. "Not published" and
+  # "published as nothing" are different statements, and only the first is what
+  # the model means here, so a field the model did not state is not in the record.
+  ruleFor =
+    fields:
+    let
+      present = builtins.filter (name: fields.${name} or null != null) (builtins.attrNames fields);
+    in
+    builtins.listToAttrs (
+      map (name: {
+        inherit name;
+        value = fields.${name};
+      }) present
+    );
+
+  # THE MAIN-TABLE SUPPRESS. Named once so the two spellings cannot drift.
+  mainTable = 254;
+  suppressMain = { priority, table, from ? null, family ? null }: {
+    inherit priority;
+    # `table` is the lane table this suppress is the fallback for; the emitted
+    # rule itself never selects it. Carried so a consumer can re-key the rule to
+    # the lane it belongs to without re-deriving the pairing.
+    laneTable = table;
+    inherit from;
+    family = family;
+    table = mainTable;
+    suppressPrefixLength = 0;
+  };
+
+  scopedEntriesFor =
+    scope:
+    {
+      static = builtins.filter (entry: builtins.isString (entry.prefix or null)) (listOrEmpty scope);
+      dynamic = builtins.filter (entry: builtins.isString (entry.sourceFile or null)) (listOrEmpty scope);
+    };
+
+  rulesForIngress =
+    entries:
+    {
+      priority,
+      table,
+      dynamicPriority,
+      iif,
+    }:
+    let
+      pair =
+        fields:
+        let
+          rule = ruleFor (
+            { priority = fields.priority; table = fields.table; }
+            // (if fields.from or null != null then { from = fields.from; } else { })
+            // (if fields.family or null != null then { family = fields.family; } else { })
+          );
+          suppress = ruleFor (
+            {
+              priority = fields.priority;
+              laneTable = fields.table;
+              table = mainTable;
+              suppressPrefixLength = 0;
+            }
+            // (if fields.from or null != null then { from = fields.from; } else { })
+            // (if fields.family or null != null then { family = fields.family; } else { })
+          );
+        in
+        [ rule suppress ];
+      scopedList = entries.static;
+      dynamicList = entries.dynamic;
+    in
+    if scopedList == [ ] && dynamicList == [ ] then
+      map (rule: rule // { iif = iif; }) (pair { inherit priority table; })
+    else
+      builtins.concatMap (
+        source:
+        map (rule: rule // { iif = iif; }) (pair {
+          inherit priority table;
+          from = source.prefix;
+          family = source.family or null;
+        })
+      ) scopedList
+      ++ builtins.concatMap (
+        source:
+        map (rule: rule // { iif = iif; }) (pair {
+          priority = dynamicPriority;
+          table = table;
+          from = source.sourceFile;
+          family = source.family or null;
+        })
+      ) dynamicList;
+
+  # WHICH INGRESSES FEED THIS INTERFACE'S TABLE.
+  #
+  # `policyRoutingSources` is keyed by rendered interface name and names MODEL
+  # interface names. A target that publishes no such fact falls back to the
+  # interface itself, which is the only ingress the model stated: the interface
+  # that owns the allocation. That fallback is not an inference about topology --
+  # it is the absence of any modelled source set, and it is what the renderer's
+  # own `[name]` default did, moved one layer down so the renderer no longer
+  # decides it.
+  sourcesFor =
+    target: interfaces: renderedName:
+    let
+      published = attrsOrEmpty (target.policyRoutingSources or null);
+      modelNames = listOrEmpty (published.${renderedName} or null);
+      rendered = builtins.filter builtins.isString (map (name: renderedNameFor interfaces name) modelNames);
+    in
+    if rendered == [ ] then [ renderedName ] else lib.unique rendered;
+
+  rulesForTarget =
+    targetName: entry:
+    let
+      target = entry.target;
+      interfaces = interfacesOf target;
+      interfaceNames = lib.sort builtins.lessThan (builtins.attrNames interfaces);
+      publishedPrefixes = attrsOrEmpty (target.policyRoutingSourcePrefixes or null);
+      provenance = {
+        target = targetName;
+        enterprise = entry.enterprise;
+        site = entry.site;
+      };
+      rulesForInterface =
+        ifName:
+        let
+          iface = attrsOrEmpty interfaces.${ifName};
+          alloc = allocationFor iface;
+          table = if alloc.tableId != null then alloc.tableId else alloc.laneTableId;
+          renderedName = renderedNameFor interfaces ifName;
+          tablePriority = positiveIntOr (positiveIntOr 1 alloc.tableRulePriority) alloc.dynamicRulePriority;
+          dynamicPriority = positiveIntOr tablePriority alloc.dynamicRulePriority;
+          suppressPriority = positiveIntOr tablePriority alloc.mainSuppressPriority;
+          ingressNames = sourcesFor target interfaces renderedName;
+        in
+        if table == null then
+          [ ]
+        else
+          builtins.concatMap (
+            ingress:
+            map (rule: provenance // { interface = ifName; } // rule) (
+              rulesForIngress (scopedEntriesFor (publishedPrefixes.${ingress} or [ ])) {
+                inherit table;
+                priority = tablePriority;
+                dynamicPriority = dynamicPriority;
+                iif = ingress;
+              }
+            )
+          ) ingressNames;
+    in
+    builtins.concatMap rulesForInterface interfaceNames;
+
+  enterpriseNames = lib.sort builtins.lessThan (builtins.attrNames (cpm.data or { }));
+
+  targetPairs = builtins.concatMap (
+    enterprise:
+    let
+      sites = attrsOrEmpty (cpm.data.${enterprise} or null);
+    in
+    builtins.concatMap (
+      site:
+      let
+        targets = attrsOrEmpty (attrsOrEmpty (sites.${site} or null).runtimeTargets or null);
+      in
+      map (targetName: {
+        inherit enterprise site;
+        target = targets.${targetName};
+        name = targetName;
+      }) (lib.sort builtins.lessThan (builtins.attrNames targets))
+    ) (lib.sort builtins.lessThan (builtins.attrNames sites))
+  ) enterpriseNames;
+
+  allRules = builtins.concatMap (pair: rulesForTarget pair.name pair) targetPairs;
+
+  # ONE COMMAND, ONE ENTRY.
+  #
+  # The identity is what the rule does: which ingress, which priority, which
+  # table, which source scope, which family. `interface` is provenance and is
+  # deliberately NOT in the key -- two interfaces of one target that publish the
+  # same ingress, priority and table state the same command, and publishing it
+  # twice makes a renderer emit two primitives for one authority.
+  keyOf =
+    rule:
+    builtins.toJSON [
+      rule.target
+      rule.iif
+      rule.priority
+      rule.table
+      (rule.from or null)
+      (rule.family or null)
+      (rule.suppressPrefixLength or null)
+    ];
+
+  grouped = builtins.groupBy keyOf allRules;
+
+  # Deterministic: the carrier of a merged group is the interface that sorts
+  # first, so the record is a function of the content and not of evaluation
+  # order.
+  onePerCommand = map (
+    key:
+    let
+      entries = grouped.${key};
+      first = builtins.head (builtins.sort (a: b: a.interface < b.interface) entries);
+    in
+    first
+  ) (builtins.attrNames grouped);
+
+  sorted = builtins.sort (
+    a: b:
+    builtins.toJSON [ a.target (a.priority or 0) (a.table or 0) (a.iif or "") (a.from or "") ] <
+    builtins.toJSON [ b.target (b.priority or 0) (b.table or 0) (b.iif or "") (b.from or "") ]
+  ) onePerCommand;
+in
+sorted
