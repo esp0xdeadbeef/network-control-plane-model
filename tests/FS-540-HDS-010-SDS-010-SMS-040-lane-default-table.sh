@@ -17,8 +17,9 @@
 # The 2026-12-04 upstream-selector core/exit slot sharing merged the branch and
 # hostile tenants' defaults into one table; two `::/0` records with different
 # next hops in one table are an ECMP/one-wins choice, not the modeled lane. The
-# control plane is the first layer holding both facts (FS-381-SMS-020), so this
-# case asserts the join here, on the canonical routes the renderer consumes.
+# control plane is the first layer holding both facts
+# (FS-381-HDS-010-SDS-010-SMS-020), so this case asserts the join here, on the
+# canonical routes the renderer consumes.
 set -euo pipefail
 
 repo_root="${SMS_TEST_REPO_ROOT:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}"
@@ -95,7 +96,7 @@ default_count="$(jq -r '.defaultCount' "${output_json}")"
 
 if (( conflict_count > 0 )); then
   jq '.conflicts, .groups' "${output_json}" >&2
-  fail "${conflict_count} policy table(s) carry equal-prefix defaults from more than one modeled access lane; the lane table and its next hop must be one fact (FS-540-SMS-040, FS-315-SMS-020)"
+  fail "${conflict_count} policy table(s) carry equal-prefix defaults from more than one modeled access lane; the lane table and its next hop must be one fact (FS-540-HDS-010-SDS-010-SMS-040, FS-315-HDS-010-SDS-010-SMS-020)"
 fi
 
 echo "PASS FS-540-HDS-010-SDS-010-SMS-040 lane-default-table: ${default_count} default(s), one modeled access lane per table"

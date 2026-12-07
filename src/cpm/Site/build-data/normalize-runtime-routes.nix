@@ -563,8 +563,9 @@ let
         # ONE core-facing lane and ONE exit-facing lane are the pair that shares
         # one policy decision. Several exit lanes are several decisions: sharing
         # one slot put every tenant's default into one table with different next
-        # hops, which is ECMP/one-wins, not a dedupe (FS-540-SMS-040 route key;
-        # FS-315-SMS-020 one occurrence per lane).
+        # hops, which is ECMP/one-wins, not a dedupe
+        # (FS-540-HDS-010-SDS-010-SMS-040 route key;
+        # FS-315-HDS-010-SDS-010-SMS-020 one occurrence per lane).
         if coreFacing == 1 && exitFacing == 1 then count else null;
       sharedSlotOf =
         name:
