@@ -7,6 +7,23 @@
 # rules exist and was deleted; it now throws, naming this collection. Nothing
 # published it, so every target that needs a firewall was unrenderable.
 #
+# WHICH TARGETS GET AN ENTRY
+# -------------------------
+# One entry per target the CPM resolved firewall intent for: a `forwardingIntent`
+# or a `natIntent` record, EVEN WHEN the record's rule set is empty.
+#
+# An empty entry is the model saying "no modelled allow". A renderer materializes
+# it as a closed ruleset -- the emission layer's base rules plus `policy drop` --
+# which is the explicit no-forward endpoint a core with no realized uplink is
+# allowed to be (`tests/SMT-CPM-FIREWALL-ROLE-POLICY-001`). Omitting the entry
+# instead leaves the renderer to decide whether the target has a firewall at all,
+# which is a policy decision the renderer may not make (FS-310), and its only two
+# options are wrong: invent transit policy, or drop the firewall entirely.
+#
+# A target with neither intent record publishes no entry: the model never
+# resolved firewall intent for it, so it gets none. A renderer must not invent a
+# collection entry -- or a firewall -- for it.
+#
 # SHAPE: THE MODEL'S OWN WORDS, NOT NFT SYNTAX
 # --------------------------------------------
 # A rule says what the model already states about it. Nothing here is an nft
@@ -167,6 +184,14 @@ let
     in
     map (key: builtins.head keyed.${key}) (builtins.sort builtins.lessThan (builtins.attrNames keyed));
 
+  # A TARGET IS A FIREWALL TARGET WHEN THE MODEL RESOLVED FIREWALL INTENT FOR IT,
+  # not when its rule set happens to be non-empty. The resolved record is the
+  # authority; the pairs are its content.
+  hasFirewallIntentRecord =
+    target:
+    builtins.isAttrs (target.forwardingIntent or null)
+    || builtins.isAttrs (target.natIntent or null);
+
   entryFor =
     entryName: entry:
     let
@@ -174,12 +199,7 @@ let
       pairs = pairsForTarget target;
       nat = natOf target;
     in
-    if
-      pairs.inputPairs == [ ]
-      && pairs.forwardPairs == [ ]
-      && nat.natInterfaces4 == [ ]
-      && nat.nat6Interfaces == [ ]
-    then
+    if !(hasFirewallIntentRecord target) then
       null
     else
       {

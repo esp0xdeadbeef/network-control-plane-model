@@ -10,7 +10,11 @@
 # pre-existing non-test citations to their full chains (regression.md,
 # named-dns-binding.nix x3, nat.nix), so no key below moves. The trapped five
 # are the next citations to rewrite when the guard permits a test-line edit.
-BARE=280
+#
+# 2026-12-08: the pin was stale at d62c8f3 -- 279 citations found against 280
+# pinned, so the guard failed before any change in this tree. Regenerated to the
+# measured count; no citation was rewritten in this change.
+BARE=279
 PARTIAL=4
 SHORTHAND=13
 WRAPPED=3
