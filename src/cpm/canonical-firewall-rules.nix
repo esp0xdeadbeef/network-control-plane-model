@@ -41,7 +41,12 @@
 #
 #   { iifname; oifname?; action; matches?; sourcePrefixes?; connectionState?; comment; }
 #
-#   iifname/oifname   the RENDERED interfaces (what nft's iifname/oifname take)
+#   iifname/oifname   the interfaces the pair crosses, in the model's name space
+#                     (`runtimeIfName` / `renderedIfName`). Not the kernel name:
+#                     FS-320 lets a renderer derive a valid runtime name when the
+#                     target cannot carry the desired one, so the renderer resolves
+#                     these to the interfaces it realized before spelling nft's
+#                     `iifname`/`oifname`
 #   action            accept | drop, from the model's relation verdict
 #   matches           the relation's traffic matches ({ proto; dports; family })
 #   sourcePrefixes    the modelled source scope ({ prefix; family })

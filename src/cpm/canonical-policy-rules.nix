@@ -31,10 +31,15 @@
 #             already publish, so a renderer slices by the same key
 #   interface the modelled interface whose policyRoutingAllocation the rule
 #             serves (provenance; not a kernel concept)
-#   iif       the RENDERED ingress interface name -- the system name networkd's
-#             `[RoutingPolicyRule] IncomingInterface=` takes, which is exactly
-#             the name `policyRoutingSources` / `policyRoutingSourcePrefixes`
-#             are keyed by
+#   iif       the model's name for the ingress interface -- the modelled key or
+#             the name this file publishes for it (`renderedIfName`), which is
+#             exactly the name `policyRoutingSources` /
+#             `policyRoutingSourcePrefixes` are keyed by. It is a DESIRED runtime
+#             name, not the kernel name: FS-320 lets a renderer derive a
+#             deterministic valid runtime name when the target cannot carry the
+#             desired one (`clients` -> `clie` on a radvd-driven container), so
+#             the renderer resolves this to the modelled interface and spells
+#             `[RoutingPolicyRule] IncomingInterface=` with the name it realized
 #   from      the source scope the rule selects on: a prefix, or the path of a
 #             runtime-published delegation (the address does not exist yet)
 #   family    4/6 when the model stated one; absent means both
