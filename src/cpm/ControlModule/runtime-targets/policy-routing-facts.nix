@@ -277,11 +277,34 @@ let
           access = laneAccessFor interfaces name;
         in
         if access == null then [ ] else prefixesForAccess access;
+      # THE ACCESS NODE OWNS ITS SERVED TENANT PREFIX.
+      #
+      # `prefixesForAccess` finds a tenant prefix through a route whose intent
+      # names the access node; that is the selector-facing view. On the access
+      # node itself the tenant prefix is a connected network it owns, so its
+      # ingress selects the tenant lane table with `From = <tenant prefix>`
+      # (FS-380-HDS-020-SDS-010-SMS-050). Read the modelled tenant network, not
+      # the address text.
+      tenantNetworkPrefixesFor =
+        name:
+        let
+          iface = attrsOrEmpty interfaces.${name};
+          tenant = iface.tenant or null;
+          networks = attrsOrEmpty (target.networks or null);
+          network = if builtins.isString tenant then attrsOrEmpty (networks.${tenant} or null) else { };
+          prefixOf =
+            family: value:
+            if builtins.isString value && value != "" then [ { inherit family; prefix = value; } ] else [ ];
+        in
+        if (iface.sourceKind or null) == "tenant" then
+          prefixOf 4 (network.ipv4 or null) ++ prefixOf 6 (network.ipv6 or null)
+        else
+          [ ];
     in
     builtins.listToAttrs (
       map (name: {
         name = renderedNameFor interfaces name;
-        value = prefixesForInterface name;
+        value = lib.unique (prefixesForInterface name ++ tenantNetworkPrefixesFor name);
       }) (namesOf interfaces)
     );
 in

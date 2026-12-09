@@ -113,6 +113,10 @@ let
     fallback: value:
     if isInt value && value > 0 then value else fallback;
 
+  stripPrefixLength =
+    value:
+    if !(builtins.isString value) then null else builtins.head (lib.splitString "/" value);
+
   # ABSENT IS OMITTED, NOT NULL.
   #
   # The realized contract states an optional rule field by absence
@@ -286,7 +290,87 @@ let
     ) (lib.sort builtins.lessThan (builtins.attrNames sites))
   ) enterpriseNames;
 
-  allRules = builtins.concatMap (pair: rulesForTarget pair.name pair) targetPairs;
+  # THE ROUTER'S OWN DNS SOURCE IS A POLICY RULE, NOT AN INGRESS RULE.
+  #
+  # A resolver that originates a query from its modelled service identity has no
+  # incoming interface, so the rule that selects its egress table must not state
+  # `iif`. The source prefix and the selected table are model facts already on
+  # the target: `runtimeOriginEgress.sourcePrefixes` names the source, and the
+  # interface whose default carries that source names the table (FS-540
+  # requester-lane local origin; FS-380's resolver source is not an unscoped
+  # router self-source). Emit the rule here so neither the renderer nor a host
+  # script has to reconstruct it.
+  runtimeOriginRulesFor =
+    targetName: entry:
+    let
+      target = entry.target;
+      interfaces = interfacesOf target;
+      interfaceNames = lib.sort builtins.lessThan (builtins.attrNames interfaces);
+      runtimeOrigin = attrsOrEmpty (target.runtimeOriginEgress or null);
+      enabled =
+        (runtimeOrigin.enabled or false)
+        && (runtimeOrigin.source or null) == "dns-service";
+      sources = listOrEmpty (runtimeOrigin.sourcePrefixes or [ ]);
+      tableFor =
+        ifName:
+        let
+          allocation = allocationFor interfaces.${ifName};
+        in
+        if allocation.tableId != null then allocation.tableId else allocation.laneTableId;
+      priorityFor =
+        ifName:
+        let
+          allocation = allocationFor interfaces.${ifName};
+        in
+        positiveIntOr (positiveIntOr 1 allocation.tableRulePriority) allocation.dynamicRulePriority;
+      candidatesFor =
+        family:
+        let
+          field = if family == 4 then "ipv4" else "ipv6";
+        in
+        builtins.concatMap
+          (
+            ifName:
+            map
+              (route: { inherit ifName route; })
+              (listOrEmpty ((attrsOrEmpty (interfaces.${ifName}.routes or null)).${field} or [ ]))
+          )
+          interfaceNames;
+      ruleForSource =
+        source:
+        let
+          family = source.family or null;
+          prefix = source.prefix or null;
+          address = stripPrefixLength prefix;
+        in
+        if !(isInt family) || !(family == 4 || family == 6) || !(builtins.isString prefix) || prefix == "" then
+          null
+        else
+          let
+            matches = builtins.filter (candidate: (candidate.route.preferredSource or null) == address) (
+              candidatesFor family
+            );
+            match = if matches == [ ] then null else builtins.head matches;
+            table = if match == null then null else tableFor match.ifName;
+            priority = if match == null then null else priorityFor match.ifName;
+          in
+          if match == null || table == null then
+            null
+          else
+            {
+              target = targetName;
+              enterprise = entry.enterprise;
+              site = entry.site;
+              interface = match.ifName;
+              inherit priority table family;
+              from = prefix;
+            };
+    in
+    if enabled then builtins.filter (rule: rule != null) (map ruleForSource sources) else [ ];
+
+  allRules =
+    builtins.concatMap (pair: rulesForTarget pair.name pair) targetPairs
+    ++ builtins.concatMap (pair: runtimeOriginRulesFor pair.name pair) targetPairs;
 
   # ONE COMMAND, ONE ENTRY.
   #
@@ -299,7 +383,7 @@ let
     rule:
     builtins.toJSON [
       rule.target
-      rule.iif
+      (rule.iif or null)
       rule.priority
       rule.table
       (rule.from or null)
