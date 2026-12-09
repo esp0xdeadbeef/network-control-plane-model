@@ -119,9 +119,30 @@ def drop_deployment:
   elif type == "array" then map(drop_deployment)
   else . end;
 
+# FS-982 resolves the host-management requirement against the deployment hosts
+# of one site, and the HAT fixtures bind one host per profile
+# (s-router-nixos in inventory-nixos.nix, s-router-clab in inventory-clab.nix).
+# The site the profile does not host therefore carries the missing-binding
+# record. `validated`, `runtimeTarget`, and `diagnostics` are inventory-sourced
+# realization facts (FS-770 assigns those to inventory/runtime facts); the
+# `requirement` half is intent behavior and stays in the comparison. The
+# classification asserted below proves the excluded half really is realization
+# before it is excluded here.
+def drop_host_management_realization:
+  if type == "object" then
+    (if has("requirement")
+        and (has("validated") or has("runtimeTarget") or has("diagnostics"))
+     then del(.validated)
+       | del(.runtimeTarget)
+       | del(.diagnostics)
+     else . end)
+    | map_values(drop_host_management_realization)
+  elif type == "array" then map(drop_host_management_realization)
+  else . end;
+
 .control_plane_model
 | {
-    data: (.data | normalize_data_keys | drop_runtime_targets | drop_deployment | drop_endpoint_assignment | normalize_bridges | drop_vlans),
+    data: (.data | normalize_data_keys | drop_runtime_targets | drop_deployment | drop_host_management_realization | drop_endpoint_assignment | normalize_bridges | drop_vlans),
     meta: .meta,
     version: .version,
     secretDeclarations: (.secretDeclarations // []),
@@ -146,6 +167,55 @@ canonicalize() {
 echo "--- Building CPM outputs ---"
 build_cpm "${inventory_nixos}" "${nixos_output}"
 build_cpm "${inventory_clab}" "${clab_output}"
+
+# ── Host-management realization classification ──
+# The canonicalizer drops the host-management realization half. That exclusion
+# is only legitimate if the dropped fields are inventory-sourced realization
+# and the retained `requirement` is common intent. Assert both, per profile, so
+# a behavior field moved into the excluded half fails here instead of silently
+# leaving the equivalence comparison.
+echo "--- Host-management realization classification ---"
+for profile_output in "${nixos_output}" "${clab_output}"; do
+  jq -e '
+    (.control_plane_model.data.esp0xdeadbeef | to_entries) as $sites
+    | ($sites | length) > 0
+    and ([ $sites[].value.hostManagement | select(. != null) ] as $hm
+         | ($hm | length) > 0
+         and all($hm[];
+           .requirement.required == true
+           and .requirement.logicalInterface == "management"
+           and .requirement.purpose == "hardware-management"
+           and .requirement.managementOnly == true
+           and (
+             if .validated == true then
+               .runtimeTarget.kind == "host-management-runtime-target"
+               and (.runtimeTarget.deploymentHost | type) == "string"
+               and (.runtimeTarget.provenance.inventoryPath | startswith("inventory.deployment.hosts."))
+               and (.diagnostics == [])
+             else
+               .runtimeTarget == null
+               and (.diagnostics | length) >= 1
+               and all(.diagnostics[];
+                 .sourceLayer == "inventory"
+                 and .traceId == "FS-982-HDS-010-SDS-010-SMS-120"
+                 and (.code | test("^HOST_MANAGEMENT_[A-Z_]+$")))
+             end)))
+  ' "${profile_output}" >/dev/null || {
+    echo "FAIL: host-management record is not requirement-plus-inventory-realization" >&2
+    exit 1
+  }
+  jq -S '[.control_plane_model.data.esp0xdeadbeef | to_entries[]
+          | {site: .key, requirement: .value.hostManagement.requirement}]
+         | sort_by(.site)' "${profile_output}" > "${tmp_dir}/host-management-requirement-$(basename "${profile_output}" .json).json"
+done
+
+if diff "${tmp_dir}/host-management-requirement-cpm-nixos.json" \
+        "${tmp_dir}/host-management-requirement-cpm-clab.json" >/dev/null 2>&1; then
+  echo "PASS: host-management requirement is common intent across profiles"
+else
+  echo "FAIL: host-management requirement differs across profiles" >&2
+  exit 1
+fi
 
 # ── Seeded Negative 1: Raw diff (NO canonicalization) ──
 # Without canonicalization the outputs MUST differ because of
