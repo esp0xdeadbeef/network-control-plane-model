@@ -309,13 +309,33 @@ def is_allowed_interface_handoff(parts, value):
     return False
 
 
+def interface_identity_names(value, parts):
+    """Keys of an `interfaces` map are modelled interface identities too.
+
+    SMS-101 records the case where the plan's `iif` is still the modelled key
+    (`clients`) while the target realizes a different runtime name (`clie`).
+    The key is a declaration in the model's interface realization even when it
+    does not appear as a runtimeIfName/renderedIfName value.
+    """
+    names = set()
+    if isinstance(value, dict):
+        if parts and str(parts[-1]) == "interfaces":
+            names.update(str(key) for key in value)
+        for key, child in value.items():
+            names |= interface_identity_names(child, parts + [key])
+    elif isinstance(value, list):
+        for idx, child in enumerate(value):
+            names |= interface_identity_names(child, parts + [idx])
+    return names
+
+
 declared_runtime_names = {
     value
     for leaf_parts, value in walk(data, [])
     if leaf_parts
     and str(leaf_parts[-1]) in ("runtimeIfName", "renderedIfName")
     and isinstance(value, str)
-}
+} | interface_identity_names(data, [])
 
 # Seeded negatives: the same classifier must refuse an interface name in a typed
 # handoff field when the model does not declare that name, and must refuse a
