@@ -6,7 +6,9 @@
 # Combined construction test: CPM platform-abstention, DNS-provenance, and
 # inventory-boundary source/artifact scans.
 #
-# SMS-150: CPM output must not contain platform-specific grammar.
+# SMS-150: CPM output must not contain platform-specific grammar. A runtime
+#          interface name is admitted only as typed handoff in its owning
+#          canonical collection, and only when the model declares that exact name.
 # SMS-160: Public DNS values in CPM output must be explicitly sourced from intent.
 # SMS-180: CPM must emit inventory/runtime realization facts as source-backed
 #          pass-through, not as policy authority.
