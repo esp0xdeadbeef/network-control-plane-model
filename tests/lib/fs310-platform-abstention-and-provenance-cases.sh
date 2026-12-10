@@ -279,6 +279,21 @@ def is_allowed_interface_handoff(parts):
     if "transportAuthority" in string_parts:
         return True
 
+    # The canonical collections publish the same modelled interface names as
+    # typed handoff metadata, not as platform grammar: canonicalFirewallRules
+    # spells iifname/oifname in the model's name space (runtimeIfName /
+    # renderedIfName), canonicalPolicyRules spells iif as the model's name for
+    # the ingress interface, and canonicalForwarding.relations spells
+    # egressRuntimeInterface for the relation's egress candidate. The renderer
+    # resolves each to the interface it realized, exactly as it does for
+    # fromInterface/toInterface above (FS-320).
+    if leaf in ("iifname", "oifname") and "canonicalFirewallRules" in string_parts:
+        return True
+    if leaf == "iif" and "canonicalPolicyRules" in string_parts:
+        return True
+    if leaf == "egressRuntimeInterface" and "canonicalForwarding" in string_parts:
+        return True
+
     if leaf in logical_identity_fields or parent == "providers":
         return True
 

@@ -28,8 +28,11 @@ for test_case in "${cases[@]}"; do
       "$(grep -m1 '^# GAMP-SKIP: ' "${test_case}" | sed 's/^# GAMP-SKIP: //')" >&2
     continue
   fi
+  # This dispatcher is the row's intentional entrypoint: it runs every case for
+  # the trace id, so its children are not direct spot tests. The guard still
+  # rejects a bare case file run.
   set +e
-  case_output="$(SMS_TEST_REPO_ROOT="${repo_root}" SMS_TEST_TRACE_ID="${trace_id}" bash "${test_case}" 2>&1)"
+  case_output="$(NETWORK_REPO_DIRECT_TEST_OK=1 SMS_TEST_REPO_ROOT="${repo_root}" SMS_TEST_TRACE_ID="${trace_id}" bash "${test_case}" 2>&1)"
   case_rc=$?
   set -e
   if ((case_rc != 0)); then
