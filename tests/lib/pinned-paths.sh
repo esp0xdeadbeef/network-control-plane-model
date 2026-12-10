@@ -69,7 +69,7 @@ _resolve_network_labs() {
   # with the store warm and the network closed.
   local repo_root arch resolved_arch
   repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  if arch="$(nix flake archive --offline --json "path:${repo_root}" 2>/dev/null)"; then
+  if arch="$(nix flake archive --offline --no-write-lock-file --json "path:${repo_root}" 2>/dev/null)"; then
     resolved_arch="$(jq -r '.inputs["network-labs"].path // empty' <<<"${arch}" 2>/dev/null || true)"
     if [[ -n "${resolved_arch}" ]]; then
       _pinned_network_labs="${resolved_arch}"
