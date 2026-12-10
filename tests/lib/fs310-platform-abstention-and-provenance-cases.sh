@@ -213,7 +213,8 @@ runtime_field_names = {
 
 # The canonical collections below publish the model's interface name, not a
 # kernel name: the producer documents them as the model's name space and
-# FS-320/SMS-101 make the renderer resolve them to the interface it realized.
+# FS-320 and FS-310-HDS-040-SDS-010-SMS-101 make the renderer resolve them to
+# the interface it realized.
 # They are typed runtime handoff only in their own canonical collection AND only
 # when the model's own realization declares the exact name (checked below).
 declared_handoff_collections = {
@@ -269,7 +270,8 @@ def is_allowed_interface_handoff(parts, value):
     # A canonical interface projection is model-name-space handoff, not platform
     # grammar, but only under the collection that owns the field and only for a
     # name the model itself declares as runtimeIfName/renderedIfName. A name that
-    # is not declared there is a renderer-invented default, which SMS-150 rejects.
+    # is not declared there is a renderer-invented default, which
+    # FS-310-HDS-040-SDS-010-SMS-150 rejects.
     if leaf in declared_handoff_collections:
         return (
             declared_handoff_collections[leaf] in string_parts
@@ -312,7 +314,8 @@ def is_allowed_interface_handoff(parts, value):
 def interface_identity_names(value, parts):
     """Keys of an `interfaces` map are modelled interface identities too.
 
-    SMS-101 records the case where the plan's `iif` is still the modelled key
+    FS-310-HDS-040-SDS-010-SMS-101 records the case where the plan's `iif` is
+    still the modelled key
     (`clients`) while the target realizes a different runtime name (`clie`).
     The key is a declaration in the model's interface realization even when it
     does not appear as a runtimeIfName/renderedIfName value.
@@ -349,9 +352,13 @@ seeded_value = next(
 )
 if seeded_value is not None:
     if not matches_interface_pattern(seeded_value):
-        raise SystemExit("SMS-150 seeded negative FAIL: candidate does not match an interface pattern")
+        raise SystemExit(
+            "FS-310-HDS-040-SDS-010-SMS-150 seeded negative FAIL: candidate does not match an interface pattern"
+        )
     if is_allowed_interface_handoff(["canonicalPolicyRules", 0, "iif"], seeded_value):
-        raise SystemExit("SMS-150 seeded negative FAIL: undeclared handoff interface was admitted")
+        raise SystemExit(
+            "FS-310-HDS-040-SDS-010-SMS-150 seeded negative FAIL: undeclared handoff interface was admitted"
+        )
     print(f"  Seeded negative PASS: undeclared handoff interface '{seeded_value}' rejected")
 
 declared_interface_values = sorted(
@@ -361,11 +368,11 @@ if declared_interface_values:
     declared_value = declared_interface_values[0]
     if not is_allowed_interface_handoff(["canonicalPolicyRules", 0, "iif"], declared_value):
         raise SystemExit(
-            f"SMS-150 positive control FAIL: declared handoff interface '{declared_value}' was rejected"
+            f"FS-310-HDS-040-SDS-010-SMS-150 positive control FAIL: declared handoff interface '{declared_value}' was rejected"
         )
     if is_allowed_interface_handoff(["unrelatedCollection", 0, "iif"], declared_value):
         raise SystemExit(
-            f"SMS-150 seeded negative FAIL: declared handoff interface '{declared_value}' was admitted outside its collection"
+            f"FS-310-HDS-040-SDS-010-SMS-150 seeded negative FAIL: declared handoff interface '{declared_value}' was admitted outside its collection"
         )
     print(f"  Seeded negative PASS: declared handoff interface '{declared_value}' rejected outside its collection")
 

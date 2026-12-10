@@ -37,13 +37,15 @@ marker = 'python3 - "${cpm_output}" >"${interface_scan_report}" <<\'PY\'\n'
 start = text.find(marker)
 if start < 0:
     raise SystemExit(
-        "cannot find the SMS-150 interface-name scan in "
+        "cannot find the FS-310-HDS-040-SDS-010-SMS-150 interface-name scan in "
         "tests/lib/fs310-platform-abstention-and-provenance-cases.sh"
     )
 start += len(marker)
 end = text.find("\nPY\n", start)
 if end < 0:
-    raise SystemExit("cannot find the end of the SMS-150 interface-name scan")
+    raise SystemExit(
+        "cannot find the end of the FS-310-HDS-040-SDS-010-SMS-150 interface-name scan"
+    )
 out.write_text(textwrap.dedent(text[start:end]) + "\n")
 PY
 
