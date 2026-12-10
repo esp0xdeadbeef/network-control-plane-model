@@ -94,6 +94,19 @@ run_wrapper \
 assert_flag "path override on flake archive behind a global option" --offline
 assert_flag "path override on flake archive behind a global option" --no-write-lock-file
 
+# `flake update` and `flake lock` are the commands that WOULD rewrite the
+# tracked lock. The flag belongs after the flake subcommand, not after `flake`,
+# so a regression in the two-word case must be caught here before CI runs one.
+run_wrapper flake update
+assert_flag "nix flake update" --offline
+assert_flag "nix flake update" --no-write-lock-file
+
+run_wrapper \
+  --option experimental-features "nix-command flakes" \
+  flake lock
+assert_flag "nix flake lock behind a global option" --offline
+assert_flag "nix flake lock behind a global option" --no-write-lock-file
+
 # A caller that already supplied the flag must not get a second copy: Nix
 # rejects duplicate options, and a duplicate would turn a read-only test into a
 # usage failure rather than evidence.

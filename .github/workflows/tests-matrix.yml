@@ -261,7 +261,18 @@ jobs:
           # scratch instead. Copying a lock into a sibling is the same write. Both
           # are the invariant this workflow's test jobs already assert at run time,
           # moved to a static gate so a regression fails before any job runs.
-          for m in re.finditer(r'^\s*nix flake (?:update|lock)\b([^\n]*)$', text, re.M):
+          # FIND THE COMMAND BEHIND A WRAPPER, NOT ONLY AT COLUMN ZERO. The
+          # first version matched a bare `nix flake update` line, so
+          # `sudo nix flake update`, `env NIX_CONFIG=... nix flake lock`, and an
+          # absolute `/nix/.../bin/nix` spelling slipped past the gate even though
+          # they write the same tracked lock. The optional prefix is deliberately
+          # small (sudo/command/env or a path), not a general shell parser: the
+          # gate stays static and fails closed on the command it can prove.
+          for m in re.finditer(
+              r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
+              text,
+              re.M,
+          ):
               line = m.group(0).strip()
               rest = m.group(1)
               if '--output-lock-file' not in rest and '--no-write-lock-file' not in rest:

@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# GAMP-SCOPE: runner-only; not SMT acceptance evidence
+#
+# The workflow's static gate is the layer that refuses a bare
+# `nix flake update`/`nix flake lock` or a `cp ... flake.lock` before any test
+# job runs. It lives inside the YAML, so until now only a real workflow run
+# exercised it.
+#
+# Run 48230140713's workflow ran a bare `nix flake update` in the drift job,
+# which rewrites the tracked flake.lock. This test extracts the owning gate from
+# the workflow and drives it against synthetic workflow files, so a regression
+# in the gate fails here instead of after a lock write in CI. No nix process and
+# no network are needed: the assertion is on the gate's own detection.
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+workflow="${repo_root}/.github/workflows/tests-matrix.yml"
+
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "${tmp_dir}"' EXIT
+
+gate="${tmp_dir}/gate.py"
+python3 - "${workflow}" "${gate}" <<'PY'
+import pathlib
+import re
+import sys
+import textwrap
+
+workflow, out = map(pathlib.Path, sys.argv[1:3])
+lines = workflow.read_text().splitlines()
+target = '      - name: "The flake check gates every test job"'
+try:
+    start = lines.index(target)
+except ValueError:
+    raise SystemExit(
+        "cannot find the workflow lock-write gate step in .github/workflows/tests-matrix.yml"
+    )
+
+
+def is_boundary(line):
+    return line.startswith('      - name:') or re.match(r'^  [a-z][a-z-]*:', line)
+
+
+run_at = None
+for i in range(start + 1, len(lines)):
+    if lines[i] == '        run: |':
+        run_at = i
+        break
+    if is_boundary(lines[i]):
+        break
+if run_at is None:
+    raise SystemExit("cannot find the run block of the workflow lock-write gate")
+
+heredoc_start = None
+for i in range(run_at + 1, len(lines)):
+    if lines[i].strip() == "python3 - <<'CHECK'":
+        heredoc_start = i
+        break
+    if is_boundary(lines[i]):
+        break
+if heredoc_start is None:
+    raise SystemExit("cannot find the Python gate in the workflow lock-write step")
+
+heredoc_end = None
+for i in range(heredoc_start + 1, len(lines)):
+    if lines[i].strip() == 'CHECK':
+        heredoc_end = i
+        break
+if heredoc_end is None:
+    raise SystemExit("cannot find the end of the Python gate")
+
+out.write_text(textwrap.dedent('\n'.join(lines[heredoc_start + 1:heredoc_end])) + '\n')
+PY
+
+workspace="${tmp_dir}/workspace"
+mkdir -p "${workspace}/.github/workflows"
+
+write_workflow() {
+  local extra="$1"
+  cat >"${workspace}/.github/workflows/tests-matrix.yml" <<EOF
+name: "Tests (matrix)"
+on:
+  push:
+    branches:
+      - main
+jobs:
+  workflow-structure:
+    runs-on: ubuntu-latest
+  flake-check:
+    needs: workflow-structure
+    runs-on: ubuntu-latest
+  flake-drift:
+    needs: workflow-structure
+    runs-on: ubuntu-latest
+  list:
+    needs: [flake-check, flake-drift]
+    runs-on: ubuntu-latest
+  test:
+    needs: list
+    runs-on: ubuntu-latest
+    steps:
+${extra}
+EOF
+}
+
+run_gate() {
+  local label="$1" expected="$2" needle="${3:-}"
+  local rc
+  set +e
+  ( cd "${workspace}" && python3 "${gate}" ) >"${tmp_dir}/output" 2>&1
+  rc=$?
+  set -e
+  if [[ "${expected}" == pass ]]; then
+    if (( rc != 0 )); then
+      echo "FAIL workflow-lock-gate ${label}: expected PASS, got exit ${rc}" >&2
+      sed 's/^/  /' "${tmp_dir}/output" >&2
+      exit 1
+    fi
+    grep -q '^PASS FLAKE-GATE' "${tmp_dir}/output" || {
+      echo "FAIL workflow-lock-gate ${label}: no PASS FLAKE-GATE line" >&2
+      sed 's/^/  /' "${tmp_dir}/output" >&2
+      exit 1
+    }
+  else
+    if (( rc == 0 )); then
+      echo "FAIL workflow-lock-gate ${label}: lock write was not detected" >&2
+      sed 's/^/  /' "${tmp_dir}/output" >&2
+      exit 1
+    fi
+    grep -q 'FAIL FLAKE-GATE' "${tmp_dir}/output" || {
+      echo "FAIL workflow-lock-gate ${label}: failure did not come from the lock gate" >&2
+      sed 's/^/  /' "${tmp_dir}/output" >&2
+      exit 1
+    }
+    if [[ -n "${needle}" ]] && ! grep -qF -- "${needle}" "${tmp_dir}/output"; then
+      echo "FAIL workflow-lock-gate ${label}: gate did not report '${needle}'" >&2
+      sed 's/^/  /' "${tmp_dir}/output" >&2
+      exit 1
+    fi
+  fi
+}
+
+write_workflow '      - run: echo safe'
+run_gate "clean workflow" pass
+
+write_workflow '      - run: |
+          nix flake update'
+run_gate "bare nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          nix flake lock'
+run_gate "bare nix flake lock" fail "writes the tracked lock"
+
+# A wrapper before the command does not make the write read-only. These are the
+# spellings that slipped past the first line-start-only gate.
+write_workflow '      - run: |
+          sudo nix flake update'
+run_gate "sudo nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          env NIX_CONFIG="experimental-features = nix-command flakes" nix flake lock'
+run_gate "env-prefixed nix flake lock" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          /nix/var/nix/profiles/default/bin/nix flake update'
+run_gate "absolute-path nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
+run_gate "scratch output lock" pass
+
+write_workflow '      - run: |
+          nix flake update --no-write-lock-file'
+run_gate "explicit read-only lock" pass
+
+write_workflow '      - run: |
+          cp flake.lock ../network-sibling/flake.lock'
+run_gate "lock copy into a sibling" fail "copying a lock"
+
+echo "PASS workflow lock-write gate rejects bare flake update/lock and lock copies"
