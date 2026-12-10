@@ -78,6 +78,15 @@ assert_flag() {
   fi
 }
 
+assert_no_flag() {
+  local label="$1" flag="$2"
+  if grep -Fx -- "${flag}" "${args_file}" >/dev/null; then
+    echo "FAIL ${label}: wrapper passed unsupported ${flag}" >&2
+    sed 's/^/  /' "${args_file}" >&2
+    exit 1
+  fi
+}
+
 main="${tmp_dir}/root"
 child="${tmp_dir}/child"
 mkdir -p "${main}" "${child}"
@@ -95,17 +104,38 @@ assert_flag "path override on flake archive behind a global option" --offline
 assert_flag "path override on flake archive behind a global option" --no-write-lock-file
 
 # `flake update` and `flake lock` are the commands that WOULD rewrite the
-# tracked lock. The flag belongs after the flake subcommand, not after `flake`,
-# so a regression in the two-word case must be caught here before CI runs one.
+# tracked lock. Nix rejects --no-write-lock-file for these subcommands, so the
+# wrapper must redirect the write to a scratch --output-lock-file instead. A
+# regression that put the read-only flag here would turn the command into a
+# usage failure rather than protecting the lock.
 run_wrapper flake update
 assert_flag "nix flake update" --offline
-assert_flag "nix flake update" --no-write-lock-file
+assert_flag "nix flake update" --output-lock-file
+assert_no_flag "nix flake update" --no-write-lock-file
 
 run_wrapper \
   --option experimental-features "nix-command flakes" \
   flake lock
 assert_flag "nix flake lock behind a global option" --offline
-assert_flag "nix flake lock behind a global option" --no-write-lock-file
+assert_flag "nix flake lock behind a global option" --output-lock-file
+assert_no_flag "nix flake lock behind a global option" --no-write-lock-file
+
+# A caller-supplied output path must not be able to point these subcommands at
+# the tracked lock. The wrapper replaces it with its scratch path.
+caller_lock="${tmp_dir}/caller/flake.lock"
+mkdir -p "$(dirname "${caller_lock}")"
+run_wrapper flake update --output-lock-file "${caller_lock}"
+if grep -Fx -- "${caller_lock}" "${args_file}" >/dev/null; then
+  echo "FAIL nix flake update caller output lock: wrapper kept the tracked output path" >&2
+  sed 's/^/  /' "${args_file}" >&2
+  exit 1
+fi
+count="$(grep -cFx -- --output-lock-file "${args_file}" || true)"
+if [[ "${count}" != 1 ]]; then
+  echo "FAIL nix flake update caller output lock: expected one scratch --output-lock-file (${count} copies)" >&2
+  sed 's/^/  /' "${args_file}" >&2
+  exit 1
+fi
 
 # A caller that already supplied the flag must not get a second copy: Nix
 # rejects duplicate options, and a duplicate would turn a read-only test into a

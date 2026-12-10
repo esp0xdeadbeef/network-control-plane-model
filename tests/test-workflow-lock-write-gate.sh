@@ -170,8 +170,24 @@ write_workflow '      - run: |
 run_gate "scratch output lock" pass
 
 write_workflow '      - run: |
+          nix flake lock --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
+run_gate "scratch output lock on flake lock" pass
+
+# `nix flake update/lock` rejects --no-write-lock-file, so it is not an
+# equivalent read-only spelling for those subcommands.
+write_workflow '      - run: |
           nix flake update --no-write-lock-file'
-run_gate "explicit read-only lock" pass
+run_gate "unsupported read-only flag on update" fail "writes the tracked lock"
+
+# The flag is not enough: an output path that resolves to the tracked lock is
+# still a write of flake.lock.
+write_workflow '      - run: |
+          nix flake update --output-lock-file flake.lock'
+run_gate "output lock named flake.lock" fail "points at the tracked"
+
+write_workflow '      - run: |
+          nix flake update --output-lock-file=./flake.lock'
+run_gate "output lock path ending in flake.lock" fail "points at the tracked"
 
 write_workflow '      - run: |
           cp flake.lock ../network-sibling/flake.lock'
