@@ -209,6 +209,18 @@ runtime_field_names = {
     "providerDevice",
 }
 
+# The canonical collections below publish the model's interface name, not a
+# kernel name: the producer documents them as the model's name space and
+# FS-320/SMS-101 make the renderer resolve them to the interface it realized.
+# They are typed runtime handoff only in their own canonical collection AND only
+# when the model's own realization declares the exact name (checked below).
+declared_handoff_collections = {
+    "iifname": "canonicalFirewallRules",
+    "oifname": "canonicalFirewallRules",
+    "iif": "canonicalPolicyRules",
+    "egressRuntimeInterface": "canonicalForwarding",
+}
+
 runtime_list_fields = {
     "localInterfaces",
     "transitInterfaces",
@@ -244,13 +256,23 @@ def matches_interface_pattern(value):
     return isinstance(value, str) and any(pattern.search(value) for pattern in patterns)
 
 
-def is_allowed_interface_handoff(parts):
+def is_allowed_interface_handoff(parts, value):
     string_parts = [str(part) for part in parts]
     leaf = string_parts[-1] if string_parts else ""
     parent = string_parts[-2] if len(string_parts) >= 2 else ""
 
     if leaf in runtime_field_names:
         return True
+
+    # A canonical interface projection is model-name-space handoff, not platform
+    # grammar, but only under the collection that owns the field and only for a
+    # name the model itself declares as runtimeIfName/renderedIfName. A name that
+    # is not declared there is a renderer-invented default, which SMS-150 rejects.
+    if leaf in declared_handoff_collections:
+        return (
+            declared_handoff_collections[leaf] in string_parts
+            and value in declared_runtime_names
+        )
 
     if parent in runtime_list_fields:
         return True
@@ -279,26 +301,51 @@ def is_allowed_interface_handoff(parts):
     if "transportAuthority" in string_parts:
         return True
 
-    # The canonical collections publish the same modelled interface names as
-    # typed handoff metadata, not as platform grammar: canonicalFirewallRules
-    # spells iifname/oifname in the model's name space (runtimeIfName /
-    # renderedIfName), canonicalPolicyRules spells iif as the model's name for
-    # the ingress interface, and canonicalForwarding.relations spells
-    # egressRuntimeInterface for the relation's egress candidate. The renderer
-    # resolves each to the interface it realized, exactly as it does for
-    # fromInterface/toInterface above (FS-320).
-    if leaf in ("iifname", "oifname") and "canonicalFirewallRules" in string_parts:
-        return True
-    if leaf == "iif" and "canonicalPolicyRules" in string_parts:
-        return True
-    if leaf == "egressRuntimeInterface" and "canonicalForwarding" in string_parts:
-        return True
-
     if leaf in logical_identity_fields or parent == "providers":
         return True
 
     return False
 
+
+declared_runtime_names = {
+    value
+    for leaf_parts, value in walk(data, [])
+    if leaf_parts
+    and str(leaf_parts[-1]) in ("runtimeIfName", "renderedIfName")
+    and isinstance(value, str)
+}
+
+# Seeded negatives: the same classifier must refuse an interface name in a typed
+# handoff field when the model does not declare that name, and must refuse a
+# declared name in a field outside the collection that owns it. Together those
+# are what make the field allowlist safe: it admits the model's declared runtime
+# identity in its own canonical collection, not an arbitrary platform string.
+seeded_candidates = ("wg999", "wg9999", "wg99999")
+seeded_value = next(
+    (candidate for candidate in seeded_candidates if candidate not in declared_runtime_names),
+    None,
+)
+if seeded_value is not None:
+    if not matches_interface_pattern(seeded_value):
+        raise SystemExit("SMS-150 seeded negative FAIL: candidate does not match an interface pattern")
+    if is_allowed_interface_handoff(["canonicalPolicyRules", 0, "iif"], seeded_value):
+        raise SystemExit("SMS-150 seeded negative FAIL: undeclared handoff interface was admitted")
+    print(f"  Seeded negative PASS: undeclared handoff interface '{seeded_value}' rejected")
+
+declared_interface_values = sorted(
+    value for value in declared_runtime_names if matches_interface_pattern(value)
+)
+if declared_interface_values:
+    declared_value = declared_interface_values[0]
+    if not is_allowed_interface_handoff(["canonicalPolicyRules", 0, "iif"], declared_value):
+        raise SystemExit(
+            f"SMS-150 positive control FAIL: declared handoff interface '{declared_value}' was rejected"
+        )
+    if is_allowed_interface_handoff(["unrelatedCollection", 0, "iif"], declared_value):
+        raise SystemExit(
+            f"SMS-150 seeded negative FAIL: declared handoff interface '{declared_value}' was admitted outside its collection"
+        )
+    print(f"  Seeded negative PASS: declared handoff interface '{declared_value}' rejected outside its collection")
 
 violations = []
 allowed = 0
@@ -307,7 +354,7 @@ for parts, value in walk(data, []):
     if not matches_interface_pattern(value):
         continue
 
-    if is_allowed_interface_handoff(parts):
+    if is_allowed_interface_handoff(parts, value):
         allowed += 1
         continue
 
