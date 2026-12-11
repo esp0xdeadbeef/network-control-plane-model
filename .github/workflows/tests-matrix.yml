@@ -283,9 +283,18 @@ jobs:
               # all name the file this gate protects. A scratch path does not.
               return target == 'flake.lock' or target.endswith('/flake.lock')
 
+          # A SHELL COMMAND MAY CONTINUE ON THE NEXT PHYSICAL LINE. A trailing
+          # backslash joins the lines when the step runs, but scanning the raw
+          # YAML sees `nix eval \` and `--override-input ...` as separate lines,
+          # neither of which contains both tokens. The first version of the
+          # path-override check passed exactly that command. Join only the
+          # backslash-newline the shell itself joins; everything else is left
+          # byte-for-byte as written.
+          command_text = re.sub(r'\\\n[ \t]*', ' ', text)
+
           for m in re.finditer(
               r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
-              text,
+              command_text,
               re.M,
           ):
               line = m.group(0).strip()
@@ -315,7 +324,7 @@ jobs:
           # post-run assertion still catches anything this static pass cannot see.
           for m in re.finditer(
               r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*--override-input[^\n]*$',
-              text,
+              command_text,
               re.M,
           ):
               line = m.group(0).strip()
@@ -337,7 +346,7 @@ jobs:
                           f"{line}: --output-lock-file points at the tracked "
                           f"flake.lock; write it outside the checkout"
                       )
-          for m in re.finditer(r'^\s*cp\s+[^\n#]*flake\.lock[^\n#]*$', text, re.M):
+          for m in re.finditer(r'^\s*cp\s+[^\n#]*flake\.lock[^\n#]*$', command_text, re.M):
               failures.append(
                   f"{m.group(0).strip()}: copying a lock into a checkout is a lock write"
               )

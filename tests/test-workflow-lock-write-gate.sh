@@ -200,6 +200,22 @@ write_workflow '      - run: |
           nix build --override-input=child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "equals-spelling path override without the read-only flag" fail "path input override"
 
+# A SHELL COMMAND CAN SPAN PHYSICAL LINES. The shell joins these with the
+# trailing backslash, so Nix receives one command with the override; the gate
+# must see the same command, not two lines each missing one half of it.
+write_workflow '      - run: |
+          nix eval \
+            --override-input child "path:${RUNNER_TEMP}/child" \
+            .#check'
+run_gate "path override split across continuation lines" fail "path input override"
+
+write_workflow '      - run: |
+          nix eval \
+            --no-write-lock-file \
+            --override-input child "path:${RUNNER_TEMP}/child" \
+            .#check'
+run_gate "read-only path override split across continuation lines" pass
+
 # THE OUTPUT-LOCK SPELLING IS NOT A READ-ONLY PASSPORT BY ITSELF. A path
 # override can redirect the write to the tracked lock with
 # `--output-lock-file flake.lock`, so the gate must validate the target instead
@@ -231,5 +247,10 @@ run_gate "path override on flake update with a scratch lock" pass
 write_workflow '      - run: |
           cp flake.lock ../network-sibling/flake.lock'
 run_gate "lock copy into a sibling" fail "copying a lock"
+
+write_workflow '      - run: |
+          cp \
+            flake.lock ../network-sibling/flake.lock'
+run_gate "lock copy split across continuation lines" fail "copying a lock"
 
 echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, and lock copies"
