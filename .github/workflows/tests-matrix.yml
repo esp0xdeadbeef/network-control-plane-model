@@ -296,6 +296,23 @@ jobs:
                           f"{line}: --output-lock-file points at the tracked "
                           f"flake.lock; write it outside the checkout"
                       )
+          # A PATH INPUT OVERRIDE IS THE OTHER FLAG-SENSITIVE WRITE. A path flake
+          # or an override-input path can resolve its inputs from the warm cache
+          # and refresh flake.lock even while the network is closed, so the
+          # command must be read-only by flag. This is the workflow-layer half of
+          # the same invariant the offline wrapper enforces at run time; the
+          # post-run assertion still catches anything this static pass cannot see.
+          for m in re.finditer(
+              r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*--override-input[^\n]*$',
+              text,
+              re.M,
+          ):
+              line = m.group(0).strip()
+              if not re.search(r'--no-write-lock-file|--output-lock-file(?:=|\s)', line):
+                  failures.append(
+                      f"{line}: path input override can refresh flake.lock; "
+                      f"add --no-write-lock-file (or a scratch --output-lock-file)"
+                  )
           for m in re.finditer(r'^\s*cp\s+[^\n#]*flake\.lock[^\n#]*$', text, re.M):
               failures.append(
                   f"{m.group(0).strip()}: copying a lock into a checkout is a lock write"
@@ -307,7 +324,7 @@ jobs:
                   print(f"  - {f}", file=sys.stderr)
               print("  A green badge must mean the tests ran, not that the flake evaluates.", file=sys.stderr)
               sys.exit(1)
-          print("PASS FLAKE-GATE: one workflow; flake-check + flake-drift -> list -> test; no step writes a tracked lock")
+          print("PASS FLAKE-GATE: one workflow; flake-check + flake-drift -> list -> test; flake writes go to scratch and path overrides are read-only")
           CHECK
 
 

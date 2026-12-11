@@ -189,8 +189,31 @@ write_workflow '      - run: |
           nix flake update --output-lock-file=./flake.lock'
 run_gate "output lock path ending in flake.lock" fail "points at the tracked"
 
+# A path input override is the evaluation that can refresh the tracked lock
+# from a warm cache while the network is closed. Both spellings must carry the
+# read-only flag, or redirect the write to scratch for update/lock.
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
+          nix build --override-input=child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "equals-spelling path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
+          nix eval --no-write-lock-file --override-input child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "path override with the read-only flag" pass
+
+write_workflow '      - run: |
+          nix run --no-write-lock-file --override-input=child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "equals-spelling path override with the read-only flag" pass
+
+write_workflow '      - run: |
+          nix flake update --override-input child "path:${RUNNER_TEMP}/child" --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
+run_gate "path override on flake update with a scratch lock" pass
+
 write_workflow '      - run: |
           cp flake.lock ../network-sibling/flake.lock'
 run_gate "lock copy into a sibling" fail "copying a lock"
 
-echo "PASS workflow lock-write gate rejects bare flake update/lock and lock copies"
+echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, and lock copies"
