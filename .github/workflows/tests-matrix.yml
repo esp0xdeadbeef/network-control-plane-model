@@ -298,6 +298,66 @@ jobs:
           # pattern only treats `#` at the start of a word as a comment, which
           # leaves URL fragments such as `.#check` and `path:...#apps` alone.
           command_text = re.sub(r'(?m)(^|[ \t])#.*$', r'\1', command_text)
+          # A LINE CAN HOLD MORE THAN ONE COMMAND. `;`, `&&`, and `||` end a
+          # simple command, so a read-only flag or a scratch --output-lock-file
+          # on the second command must not satisfy the check for the first. The
+          # gate judged the whole line, so
+          #
+          #   nix eval --override-input child path:... .#check; echo --no-write-lock-file
+          #
+          # passed while the override ran without the flag. Split each physical
+          # line into the simple commands the shell will run, leaving separators
+          # inside quotes (Nix expressions, JSON, paths) untouched.
+          def simple_commands(value):
+              commands = []
+              for physical in value.splitlines():
+                  buf = []
+                  quote = None
+                  escaped = False
+                  i = 0
+                  while i < len(physical):
+                      ch = physical[i]
+                      if escaped:
+                          buf.append(ch)
+                          escaped = False
+                          i += 1
+                          continue
+                      if quote is not None:
+                          buf.append(ch)
+                          if ch == quote:
+                              quote = None
+                          elif ch == '\\' and quote == '"':
+                              escaped = True
+                          i += 1
+                          continue
+                      if ch in "'\"":
+                          quote = ch
+                          buf.append(ch)
+                          i += 1
+                          continue
+                      if ch == '\\':
+                          buf.append(ch)
+                          escaped = True
+                          i += 1
+                          continue
+                      if ch in ';&|':
+                          command = ''.join(buf).strip()
+                          if command:
+                              commands.append(command)
+                          buf = []
+                          if i + 1 < len(physical) and physical[i + 1] == ch and ch in '&|':
+                              i += 2
+                          else:
+                              i += 1
+                          continue
+                      buf.append(ch)
+                      i += 1
+                  command = ''.join(buf).strip()
+                  if command:
+                      commands.append(command)
+              return commands
+
+          command_text = '\n'.join(simple_commands(command_text))
 
           for m in re.finditer(
               r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',

@@ -281,4 +281,29 @@ write_workflow '      - run: |
           command /usr/bin/cp flake.lock ../network-sibling/flake.lock'
 run_gate "command-and-absolute-path lock copy into a sibling" fail "copying a lock"
 
-echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, and lock copies"
+# A FLAG ON A NEIGHBOURING COMMAND IS NOT A FLAG ON THIS ONE. The gate scanned
+# the whole logical line, so `;` or `&&` let a second command donate the
+# read-only spelling (or a scratch output-lock target) to an override command
+# that did not carry it. The shell runs those as separate commands; the gate has
+# to judge them separately too.
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check; echo --no-write-lock-file'
+run_gate "path override with the read-only flag on a following command" fail "path input override"
+
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check && nix eval --no-write-lock-file .#other'
+run_gate "path override with the read-only flag after &&" fail "path input override"
+
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check; nix eval --output-lock-file "${RUNNER_TEMP}/flake-today.lock" .#other'
+run_gate "path override with a scratch output lock on a following command" fail "path input override"
+
+write_workflow '      - run: |
+          nix flake update; nix eval --output-lock-file "${RUNNER_TEMP}/flake-today.lock" .#other'
+run_gate "flake update with a scratch output lock on a following command" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"; nix flake lock'
+run_gate "second flake lock does not inherit the first command scratch lock" fail "writes the tracked lock"
+
+echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, cross-command flag donation, and lock copies"
