@@ -200,6 +200,22 @@ write_workflow '      - run: |
           nix build --override-input=child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "equals-spelling path override without the read-only flag" fail "path input override"
 
+# THE OUTPUT-LOCK SPELLING IS NOT A READ-ONLY PASSPORT BY ITSELF. A path
+# override can redirect the write to the tracked lock with
+# `--output-lock-file flake.lock`, so the gate must validate the target instead
+# of accepting the flag's presence.
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/child" --output-lock-file flake.lock .#check'
+run_gate "path override with a tracked output lock" fail "points at the tracked"
+
+write_workflow '      - run: |
+          nix build --override-input=child "path:${RUNNER_TEMP}/child" --output-lock-file=./flake.lock .#check'
+run_gate "equals-spelling path override with a tracked output lock" fail "points at the tracked"
+
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/child" --output-lock-file "${RUNNER_TEMP}/flake-today.lock" .#check'
+run_gate "path override with a scratch output lock" pass
+
 write_workflow '      - run: |
           nix eval --no-write-lock-file --override-input child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "path override with the read-only flag" pass

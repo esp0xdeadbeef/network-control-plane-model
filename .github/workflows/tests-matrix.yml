@@ -268,6 +268,21 @@ jobs:
           # they write the same tracked lock. The optional prefix is deliberately
           # small (sudo/command/env or a path), not a general shell parser: the
           # gate stays static and fails closed on the command it can prove.
+          output_lock_re = re.compile(
+              r"--output-lock-file(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|([^\s;]+))"
+          )
+
+          def output_lock_targets(value):
+              return [
+                  next(group for group in match.groups() if group)
+                  for match in output_lock_re.finditer(value)
+              ]
+
+          def is_tracked_lock(target):
+              # `flake.lock`, `./flake.lock`, and `../network-sibling/flake.lock`
+              # all name the file this gate protects. A scratch path does not.
+              return target == 'flake.lock' or target.endswith('/flake.lock')
+
           for m in re.finditer(
               r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
               text,
@@ -279,19 +294,15 @@ jobs:
               # read-only spelling is --output-lock-file. Requiring the output
               # path also catches `--output-lock-file flake.lock`, which would
               # write the very file this gate exists to protect.
-              outputs = list(re.finditer(
-                  r"--output-lock-file(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|([^\s;]+))",
-                  rest,
-              ))
+              outputs = output_lock_targets(rest)
               if not outputs:
                   failures.append(
                       f"{line}: flake update/lock writes the tracked lock; "
                       f"write a scratch lock with --output-lock-file"
                   )
                   continue
-              for out in outputs:
-                  target = next(group for group in out.groups() if group)
-                  if target == 'flake.lock' or target.endswith('/flake.lock'):
+              for target in outputs:
+                  if is_tracked_lock(target):
                       failures.append(
                           f"{line}: --output-lock-file points at the tracked "
                           f"flake.lock; write it outside the checkout"
@@ -308,11 +319,24 @@ jobs:
               re.M,
           ):
               line = m.group(0).strip()
-              if not re.search(r'--no-write-lock-file|--output-lock-file(?:=|\s)', line):
+              if re.search(r'--no-write-lock-file', line):
+                  continue
+              # --output-lock-file is the other read-only spelling, but only when
+              # it points at scratch. The flag's presence alone is not enough:
+              # `--output-lock-file flake.lock` writes the tracked file.
+              outputs = output_lock_targets(line)
+              if not outputs:
                   failures.append(
                       f"{line}: path input override can refresh flake.lock; "
                       f"add --no-write-lock-file (or a scratch --output-lock-file)"
                   )
+                  continue
+              for target in outputs:
+                  if is_tracked_lock(target):
+                      failures.append(
+                          f"{line}: --output-lock-file points at the tracked "
+                          f"flake.lock; write it outside the checkout"
+                      )
           for m in re.finditer(r'^\s*cp\s+[^\n#]*flake\.lock[^\n#]*$', text, re.M):
               failures.append(
                   f"{m.group(0).strip()}: copying a lock into a checkout is a lock write"
