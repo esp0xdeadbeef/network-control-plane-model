@@ -57,7 +57,7 @@ root = pathlib.Path(sys.argv[1])
 parent = pathlib.Path(sys.argv[2])
 lock = root / "flake.lock"
 inputs = {}
-missing = 0
+missing = []
 if lock.is_file():
     try:
         nodes = json.loads(lock.read_text()).get("nodes", {})
@@ -68,13 +68,40 @@ if lock.is_file():
         if (sibling / "flake.nix").is_file():
             inputs[name] = {"path": str(sibling)}
         else:
-            missing += 1
+            missing.append(name)
 print(json.dumps({"inputs": inputs, "path": str(root), "missing": missing}))
 PY
 )"
 
-missing="$(python3 -c 'import json,sys; print(json.load(sys.stdin).pop("missing"))' <<<"${json}")"
+missing="$(python3 -c 'import json,sys; print(len(json.load(sys.stdin)["missing"]))' <<<"${json}")"
+missing_names="$(python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["missing"]))' <<<"${json}")"
 if (( missing > 0 )); then
+  # ONLY `nixpkgs` MAY BE ANSWERED WITH THIS REPOSITORY'S NIXPKGS.
+  #
+  # It is the one input a sibling checkout never provides, so the store copy
+  # is the right offline answer (see below). Any OTHER missing input is a
+  # checkout this layout does not have -- a linked worktree or a bare clone --
+  # and must be resolved as the LOCKED input. Substituting the nixpkgs path
+  # there answers `network-labs` with nixpkgs, and the case then reads its row
+  # fixture from a tree that never contained it:
+  #
+  #   FAIL FS-540-HDS-010-SDS-010-SMS-020: missing controlled row source
+  #     /nix/store/<nixpkgs>-source/GAMP/SMT/FS-540-HDS-010-SDS-010-SMS-020/intent.nix
+  #
+  # Offline first, because the store may already hold every locked input; the
+  # plain archive is the answer for a layout that has never evaluated them.
+  non_nixpkgs=""
+  for name in ${missing_names}; do
+    [[ "${name}" == "nixpkgs" ]] && continue
+    non_nixpkgs="${non_nixpkgs} ${name}"
+  done
+  if [[ -n "${non_nixpkgs}" ]]; then
+    printf 'flake-archive-offline: input(s)%s have no sibling checkout; resolving them through nix flake archive\n' "${non_nixpkgs}" >&2
+    if nix flake archive --offline --no-write-lock-file "$@" 2>/dev/null; then
+      exit 0
+    fi
+    exec nix flake archive --no-write-lock-file "$@"
+  fi
   # AN INPUT WITH NO SIBLING CHECKOUT, most often `nixpkgs` itself.
   #
   # A flake under test can pin a nixpkgs revision that no current lock in the fleet
@@ -110,9 +137,10 @@ if lock.is_file():
     except json.JSONDecodeError:
         nodes = {}
     for name in ((nodes.get("root") or {}).get("inputs") or {}):
-        if name in inputs:
+        if name in inputs or name != "nixpkgs":
             continue
         # `nixpkgs` is the one input a sibling checkout cannot answer for.
+        # Every other missing input was resolved before this block.
         inputs[name] = {"path": repo_nixpkgs}
 print(json.dumps(resolved))
 PY
