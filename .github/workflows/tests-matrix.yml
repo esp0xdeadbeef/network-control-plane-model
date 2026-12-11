@@ -291,6 +291,13 @@ jobs:
           # backslash-newline the shell itself joins; everything else is left
           # byte-for-byte as written.
           command_text = re.sub(r'\\\n[ \t]*', ' ', text)
+          # A COMMENT IS NOT A FLAG. The lock commands live in shell steps, so a
+          # trailing comment can name --no-write-lock-file while the command the
+          # shell runs does not carry it. Strip comments from the scanned text so
+          # the gate reads the command, not the explanation beside it. The
+          # pattern only treats `#` at the start of a word as a comment, which
+          # leaves URL fragments such as `.#check` and `path:...#apps` alone.
+          command_text = re.sub(r'(?m)(^|[ \t])#.*$', r'\1', command_text)
 
           for m in re.finditer(
               r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
@@ -346,7 +353,14 @@ jobs:
                           f"{line}: --output-lock-file points at the tracked "
                           f"flake.lock; write it outside the checkout"
                       )
-          for m in re.finditer(r'^\s*cp\s+[^\n#]*flake\.lock[^\n#]*$', command_text, re.M):
+          # `cp` IS NOT ALWAYS AT COLUMN ZERO EITHER. `sudo cp`, `env ... cp`,
+          # `command ... cp`, and an absolute path reach the same binary and write
+          # the same destination, so the wrapper prefix is part of the command.
+          for m in re.finditer(
+              r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*cp\s+[^\n#]*flake\.lock[^\n#]*$',
+              command_text,
+              re.M,
+          ):
               failures.append(
                   f"{m.group(0).strip()}: copying a lock into a checkout is a lock write"
               )

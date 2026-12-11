@@ -240,10 +240,26 @@ write_workflow '      - run: |
           nix run --no-write-lock-file --override-input=child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "equals-spelling path override with the read-only flag" pass
 
+# A COMMENT IS NOT A FLAG. A trailing `# ... --no-write-lock-file` documents the
+# rule but the command the shell runs does not carry it, so the lock can still
+# be refreshed from the warm cache.
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check # add --no-write-lock-file'
+run_gate "path override with the read-only flag only in a comment" fail "path input override"
+
+# The other direction: a comment naming the tracked lock does not redirect the
+# scratch write, so the command must still pass.
+write_workflow '      - run: |
+          nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock" # not flake.lock'
+run_gate "scratch lock with a tracked path only in a comment" pass
+
 write_workflow '      - run: |
           nix flake update --override-input child "path:${RUNNER_TEMP}/child" --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
 run_gate "path override on flake update with a scratch lock" pass
 
+# THE COPY COMMAND CAN BE WRAPPED TOO. `cp` is not special: sudo, command,
+# env, and an absolute path all reach the same binary, and each one writes the
+# tracked lock when the destination is a checkout.
 write_workflow '      - run: |
           cp flake.lock ../network-sibling/flake.lock'
 run_gate "lock copy into a sibling" fail "copying a lock"
@@ -252,5 +268,17 @@ write_workflow '      - run: |
           cp \
             flake.lock ../network-sibling/flake.lock'
 run_gate "lock copy split across continuation lines" fail "copying a lock"
+
+write_workflow '      - run: |
+          sudo cp flake.lock ../network-sibling/flake.lock'
+run_gate "sudo-prefixed lock copy into a sibling" fail "copying a lock"
+
+write_workflow '      - run: |
+          env -i /bin/cp flake.lock ../network-sibling/flake.lock'
+run_gate "env-and-absolute-path lock copy into a sibling" fail "copying a lock"
+
+write_workflow '      - run: |
+          command /usr/bin/cp flake.lock ../network-sibling/flake.lock'
+run_gate "command-and-absolute-path lock copy into a sibling" fail "copying a lock"
 
 echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, and lock copies"
