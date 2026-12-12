@@ -39,7 +39,9 @@
 #
 # A pair is:
 #
-#   { iifname; oifname?; action; matches?; sourcePrefixes?; connectionState?; comment; }
+#   { iifname; oifname?; action; matches?; sourcePrefixes?;
+#     destinationPrefixes?; destinationRuntimeAddresses?;
+#     connectionState?; comment; }
 #
 #   iifname/oifname   the interfaces the pair crosses, in the model's name space
 #                     (`runtimeIfName` / `renderedIfName`). Not the kernel name:
@@ -50,6 +52,11 @@
 #   action            accept | drop, from the model's relation verdict
 #   matches           the relation's traffic matches ({ proto; dports; family })
 #   sourcePrefixes    the modelled source scope ({ prefix; family })
+#   destinationPrefixes / destinationRuntimeAddresses
+#                     the modelled destination scope. A public-ingress tuple
+#                     with a protected runtime /128 keeps that derivation here;
+#                     dropping it would publish a port-wide accept the model
+#                     never authorized (FS-230-HDS-010-SDS-010-SMS-040).
 #   connectionState   established,related for a bounded return
 #
 # Those are the fields the renderer's emitter already understands
@@ -127,6 +134,24 @@ let
     in
     if prefixes == [ ] then { } else { sourcePrefixes = prefixes; };
 
+  destinationPrefixesOf =
+    rule:
+    let
+      prefixes = builtins.filter (
+        entry: builtins.isAttrs entry && builtins.isString (entry.prefix or null)
+      ) (listOrEmpty (rule.destinationPrefixes or null));
+    in
+    if prefixes == [ ] then { } else { destinationPrefixes = prefixes; };
+
+  destinationRuntimeAddressesOf =
+    rule:
+    let
+      addresses = builtins.filter builtins.isAttrs (
+        listOrEmpty (rule.destinationRuntimeAddresses or null)
+      );
+    in
+    if addresses == [ ] then { } else { destinationRuntimeAddresses = addresses; };
+
   commentOf =
     rule:
     let
@@ -143,6 +168,8 @@ let
     // (if builtins.isString (rule.toInterface or null) then { oifname = rule.toInterface; } else { })
     // matchesOf rule
     // sourcePrefixesOf rule
+    // destinationPrefixesOf rule
+    // destinationRuntimeAddressesOf rule
     // attrOr "connectionState" rule
     // commentOf rule;
 
