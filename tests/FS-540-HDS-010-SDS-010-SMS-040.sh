@@ -104,4 +104,57 @@ REPO_ROOT="${repo_root}" nix eval --no-write-lock-file --impure --raw --expr '
     then "ok" else throw "unreachable"
 ' >/dev/null
 
+# FS-540-HDS-010-SDS-010-SMS-040: the requester lane's table rule must be
+# selected before the main-table fallback. The allocation states both
+# priorities; a fallback that reuses the table priority is an ambiguous rule
+# order, and a packet can fall through to main before the lane table is read.
+REPO_ROOT="${repo_root}" nix eval --no-write-lock-file --impure --raw --expr '
+  let
+    repoRoot = builtins.getEnv "REPO_ROOT";
+    flake = builtins.getFlake ("path:" + repoRoot);
+    lib = flake.inputs.nixpkgs.lib;
+    rules = (import (repoRoot + "/src/cpm/canonical-policy-rules.nix") { inherit lib; }) {
+      data = {
+        esp0xdeadbeef = {
+          site = {
+            runtimeTargets = {
+              router = {
+                effectiveRuntimeRealization.interfaces = {
+                  tenant-vlan2 = {
+                    renderedIfName = "vlan2";
+                    policyRoutingAllocation = {
+                      tableId = 1004;
+                      tableRulePriority = 1004;
+                      dynamicRulePriority = 10004;
+                      mainSuppressPriority = 11004;
+                    };
+                  };
+                };
+                policyRoutingSources = { vlan2 = [ "tenant-vlan2" ]; };
+                policyRoutingSourcePrefixes = {
+                  vlan2 = [ { prefix = "10.0.2.0/24"; family = 4; } ];
+                };
+              };
+            };
+          };
+        };
+      };
+    };
+    tableRule = builtins.head (
+      builtins.filter (rule: (rule.table or null) == 1004 && (rule.iif or null) == "vlan2") rules
+    );
+    mainRule = builtins.head (
+      builtins.filter (rule: (rule.table or null) == 254 && (rule.iif or null) == "vlan2") rules
+    );
+  in
+    if
+      tableRule.priority == 1004
+      && mainRule.priority == 11004
+      && tableRule.priority < mainRule.priority
+      && (mainRule.suppressPrefixLength or null) == 0
+      && (mainRule.laneTable or null) == 1004
+    then "ok"
+    else throw "canonical policy main fallback does not follow its table: table=${toString tableRule.priority} main=${toString mainRule.priority}"
+' >/dev/null
+
 echo "PASS FS-540 policy DNS endpoint lane ownership"
