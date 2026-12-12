@@ -182,12 +182,30 @@ let
 
   # ONE RULE, ONE ENTRY: two relations authorizing the same traffic state the same
   # command, and publishing it twice makes a renderer emit two identical nft lines.
+  #
+  # ORDER IS MODEL MEANING. The rules reach a runtime target already sorted by
+  # their declared priority (`resolve-firewall-intent.nix`), and nft evaluates a
+  # chain top-down. Re-sorting the pair JSON here put an `accept` pair before a
+  # `drop` pair with a lower priority, so the modeled deny became unreachable
+  # (FS-180/FS-170). Dedupe therefore keeps the first occurrence, which is the
+  # highest-priority statement of that exact command.
   dedupe =
     pairs:
     let
-      keyed = builtins.groupBy (pair: builtins.toJSON pair) pairs;
+      step =
+        state: pair:
+        let
+          key = builtins.toJSON pair;
+        in
+        if state.seen.${key} or false then
+          state
+        else
+          {
+            seen = state.seen // { ${key} = true; };
+            result = state.result ++ [ pair ];
+          };
     in
-    map (key: builtins.head keyed.${key}) (builtins.sort builtins.lessThan (builtins.attrNames keyed));
+    (builtins.foldl' step { seen = { }; result = [ ]; } pairs).result;
 
   # A TARGET IS A FIREWALL TARGET WHEN THE MODEL RESOLVED FIREWALL INTENT FOR IT,
   # not when its rule set happens to be non-empty. The resolved record is the
