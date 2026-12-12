@@ -277,6 +277,45 @@ let
           access = laneAccessFor interfaces name;
         in
         if access == null then [ ] else prefixesForAccess access;
+
+      # THE FORWARDING RULE'S OWN SOURCE SCOPE IS A MODEL FACT.
+      #
+      # A forwarding rule already publishes the source prefixes it admits
+      # (`sourcePrefixes`, FS-380-HDS-020-SDS-010-SMS-050) and the interfaces it
+      # admits them between. When that ingress carries a policy table, the plan
+      # must select that table for those sources; otherwise the permitted path
+      # has a table and a route but no rule that reaches either. The renderer
+      # cannot add the rule (FS-310-HDS-040-SDS-010-SMS-101), so publish it here
+      # from the rule the model owns.
+      forwardingRules =
+        if builtins.isList (target.forwardingIntent.rules or null) then target.forwardingIntent.rules else [ ];
+
+      forwardingSourcePrefixesFor =
+        name:
+        let
+          names = [ name (renderedNameFor interfaces name) ];
+          entriesForRule =
+            rule:
+            map
+              (source: {
+                family = if builtins.isInt (source.family or null) then source.family else (rule.family or null);
+                prefix = source.prefix or null;
+              })
+              (if builtins.isList (rule.sourcePrefixes or null) then rule.sourcePrefixes else [ ]);
+          entries = builtins.concatMap entriesForRule (
+            builtins.filter (
+              rule:
+              builtins.isAttrs rule
+              && (rule.action or null) == "accept"
+              && builtins.elem (rule.fromInterface or null) names
+            ) forwardingRules
+          );
+        in
+        lib.unique (
+          builtins.filter (
+            entry: builtins.isInt entry.family && builtins.isString entry.prefix && entry.prefix != ""
+          ) entries
+        );
       # THE ACCESS NODE OWNS ITS SERVED TENANT PREFIX.
       #
       # `prefixesForAccess` finds a tenant prefix through a route whose intent
@@ -304,7 +343,9 @@ let
     builtins.listToAttrs (
       map (name: {
         name = renderedNameFor interfaces name;
-        value = lib.unique (prefixesForInterface name ++ tenantNetworkPrefixesFor name);
+        value = lib.unique (
+          prefixesForInterface name ++ tenantNetworkPrefixesFor name ++ forwardingSourcePrefixesFor name
+        );
       }) (namesOf interfaces)
     );
 in
