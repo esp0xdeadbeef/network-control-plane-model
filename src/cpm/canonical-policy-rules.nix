@@ -164,6 +164,7 @@ let
       priority,
       table,
       dynamicPriority,
+      suppressPriority,
       iif,
     }:
     let
@@ -177,7 +178,7 @@ let
           );
           suppress = ruleFor (
             {
-              priority = fields.priority;
+              priority = fields.suppressPriority or fields.priority;
               laneTable = fields.table;
               table = mainTable;
               suppressPrefixLength = 0;
@@ -191,12 +192,12 @@ let
       dynamicList = entries.dynamic;
     in
     if scopedList == [ ] && dynamicList == [ ] then
-      map (rule: rule // { iif = iif; }) (pair { inherit priority table; })
+      map (rule: rule // { iif = iif; }) (pair { inherit priority table suppressPriority; })
     else
       builtins.concatMap (
         source:
         map (rule: rule // { iif = iif; }) (pair {
-          inherit priority table;
+          inherit priority table suppressPriority;
           from = source.prefix;
           family = source.family or null;
         })
@@ -206,6 +207,7 @@ let
         map (rule: rule // { iif = iif; }) (pair {
           priority = dynamicPriority;
           table = table;
+          suppressPriority = suppressPriority;
           from = source.sourceFile;
           family = source.family or null;
         })
@@ -248,7 +250,7 @@ let
           alloc = allocationFor iface;
           table = if alloc.tableId != null then alloc.tableId else alloc.laneTableId;
           renderedName = renderedNameFor interfaces ifName;
-          tablePriority = positiveIntOr (positiveIntOr 1 alloc.tableRulePriority) alloc.dynamicRulePriority;
+          tablePriority = positiveIntOr alloc.dynamicRulePriority alloc.tableRulePriority;
           dynamicPriority = positiveIntOr tablePriority alloc.dynamicRulePriority;
           suppressPriority = positiveIntOr tablePriority alloc.mainSuppressPriority;
           ingressNames = sourcesFor target interfaces renderedName;
@@ -263,6 +265,7 @@ let
                 inherit table;
                 priority = tablePriority;
                 dynamicPriority = dynamicPriority;
+                suppressPriority = suppressPriority;
                 iif = ingress;
               }
             )
@@ -322,7 +325,7 @@ let
         let
           allocation = allocationFor interfaces.${ifName};
         in
-        positiveIntOr (positiveIntOr 1 allocation.tableRulePriority) allocation.dynamicRulePriority;
+        positiveIntOr allocation.dynamicRulePriority allocation.tableRulePriority;
       candidatesFor =
         family:
         let
