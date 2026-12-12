@@ -23,6 +23,7 @@ REPO_ROOT="${repo_root}" nix eval --no-write-lock-file --impure --expr '
     buildForwarding = import (root + "/src/cpm/firewall-intent/forwarding.nix") {
       inherit helpers lib;
     };
+    buildCanonicalFirewall = import (root + "/src/cpm/canonical-firewall-rules.nix") { inherit lib; };
     sourceFile = "/run/secrets/lab-dmz-ipv6-prefix";
     runtimePrefix = {
       allocation = "runtime";
@@ -211,6 +212,20 @@ REPO_ROOT="${repo_root}" nix eval --no-write-lock-file --impure --expr '
     dualAugmented = routeAugment (runtimeTargets // {
       core = core // { natIntent.publicIngress = dualRecords; };
     });
+    canonicalEntries = buildCanonicalFirewall {
+      data.ent.site.runtimeTargets = augmented;
+    };
+    canonicalEntryFor =
+      name:
+      builtins.head (builtins.filter (entry: entry.target == name) canonicalEntries);
+    canonicalPairFor =
+      name:
+      let entry = canonicalEntryFor name; in
+      builtins.head (
+        builtins.filter
+          (pair: lib.hasPrefix relation.id (pair.comment or ""))
+          (entry.forwardPairs ++ entry.inputPairs)
+      );
     rulesFor = name: augmented.${name}.forwardingIntent.rules or [ ];
     exactRuleFor = name: builtins.head (builtins.filter
       (rule: (rule.relationId or null) == relation.id)
@@ -327,6 +342,13 @@ REPO_ROOT="${repo_root}" nix eval --no-write-lock-file --impure --expr '
         [ "core" "upstream" "policy" "downstream" "access" ];
       allFiveRoutes = builtins.all
         (name: builtins.length (protectedRoutesFor name) == 1)
+        [ "core" "upstream" "policy" "downstream" "access" ];
+      canonicalFirewallPreservesRuntimeDestination = builtins.all
+        (name:
+          let pair = canonicalPairFor name;
+          in
+          (pair.destinationRuntimeAddresses or [ ]) == [ record.runtimeDestination ]
+          && !(pair ? destinationPrefixes))
         [ "core" "upstream" "policy" "downstream" "access" ];
       unrelatedAccessUntouched = rulesFor "unrelated-access" == [ ];
       unrelatedAccessHasNoProtectedRoute = protectedRoutesFor "unrelated-access" == [ ];
