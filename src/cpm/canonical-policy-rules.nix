@@ -229,6 +229,120 @@ let
     in
     if rendered == [ ] then [ renderedName ] else lib.unique rendered;
 
+  # A DELEGATED PUBLIC-EGRESS DEFAULT IS SCOPED TO ITS DELEGATED ACCESS.
+  #
+  # FS-460-HDS-010-SDS-010-SMS-050: the delegated default's lane binds the
+  # delegated access scope (its access identity) to the selected overlay (its
+  # uplink identity). The policy plan therefore has to select the delegated
+  # access's prefixes into the table that carries that default. The prefixes are
+  # the model's `tenantPrefixOwners` records already published for the exit node
+  # named on the route's intent; a runtime-published prefix stays a `sourceFile`
+  # entry, exactly as the producer publishes it. This is a read of two model
+  # facts (the route intent and the owner record), not a renderer-derived scope.
+  tenantPrefixOwnersFor =
+    entry:
+    attrsOrEmpty (
+      attrsOrEmpty (
+        attrsOrEmpty (attrsOrEmpty (cpm.data or { }).${entry.enterprise} or null).${entry.site} or null
+      ).tenantPrefixOwners or null
+    );
+
+  ownerScopeEntries =
+    owners: exitNode:
+    builtins.concatMap
+      (
+        record:
+        if
+          !(builtins.isAttrs record)
+          || (record.owner or null) != exitNode
+          || !(builtins.isString (record.netName or null))
+          || record.netName == ""
+        then
+          [ ]
+        else if builtins.isString (record.sourceFile or null) && record.sourceFile != "" then
+          [ { inherit (record) family; sourceFile = record.sourceFile; } ]
+        else if builtins.isString (record.dst or null) && record.dst != "" then
+          [ { inherit (record) family; prefix = record.dst; } ]
+        else
+          [ ]
+      )
+      (builtins.attrValues owners);
+
+  delegatedSourceEntriesForTarget =
+    entry:
+    let
+      interfaces = interfacesOf entry.target;
+      interfaceNames = lib.sort builtins.lessThan (builtins.attrNames interfaces);
+      owners = tenantPrefixOwnersFor entry;
+      routesForInterface = name:
+        let
+          routes = attrsOrEmpty (attrsOrEmpty interfaces.${name}).routes or null;
+        in
+        lib.concatMap
+          (
+            family:
+            map
+              (route: { inherit family route; })
+              (listOrEmpty (routes.${if family == 4 then "ipv4" else "ipv6"} or null))
+          )
+          [
+            4
+            6
+          ];
+      laneUplinksFor =
+        name:
+        let
+          iface = attrsOrEmpty interfaces.${name};
+          backingRef = attrsOrEmpty (iface.backingRef or null);
+          lane = attrsOrEmpty (backingRef.lane or null);
+        in
+        lib.unique (
+          (if builtins.isString (lane.uplink or null) then [ lane.uplink ] else [ ])
+          ++ (if builtins.isList (lane.uplinks or null) then lane.uplinks else [ ])
+          ++ (if builtins.isList (backingRef.uplinks or null) then backingRef.uplinks else [ ])
+        );
+      delegatedRoutes = builtins.concatMap (
+        name:
+        map (candidate: candidate // { _ifName = name; }) (routesForInterface name)
+      ) interfaceNames;
+      entriesForInterface =
+        name:
+        let
+          uplinks = laneUplinksFor name;
+        in
+        builtins.concatMap
+          (
+            { family, route, _ifName }:
+            let
+              intent = attrsOrEmpty (route.intent or null);
+              exitNode = intent.exitNode or null;
+              overlay = route.overlay or null;
+              onOverlayExitLane =
+                builtins.isString overlay
+                && overlay != ""
+                && builtins.elem overlay uplinks;
+            in
+            if
+              (intent.kind or null) == "delegated-public-egress"
+              && builtins.isString exitNode
+              && exitNode != ""
+              && (_ifName == name || onOverlayExitLane)
+            then
+              ownerScopeEntries owners exitNode
+            else
+              [ ]
+          )
+          delegatedRoutes;
+    in
+    builtins.listToAttrs (
+      map
+        (name: {
+          name = renderedNameFor interfaces name;
+          value = entriesForInterface name;
+        })
+        interfaceNames
+    );
+
   rulesForTarget =
     targetName: entry:
     let
@@ -236,6 +350,7 @@ let
       interfaces = interfacesOf target;
       interfaceNames = lib.sort builtins.lessThan (builtins.attrNames interfaces);
       publishedPrefixes = attrsOrEmpty (target.policyRoutingSourcePrefixes or null);
+      delegatedEntries = delegatedSourceEntriesForTarget entry;
       provenance = {
         target = targetName;
         enterprise = entry.enterprise;
@@ -259,7 +374,11 @@ let
           builtins.concatMap (
             ingress:
             map (rule: provenance // { interface = ifName; } // rule) (
-              rulesForIngress (scopedEntriesFor (publishedPrefixes.${ingress} or [ ])) {
+              rulesForIngress (
+                scopedEntriesFor (
+                  (publishedPrefixes.${ingress} or [ ]) ++ (delegatedEntries.${ingress} or [ ])
+                )
+              ) {
                 inherit table;
                 priority = tablePriority;
                 dynamicPriority = dynamicPriority;
