@@ -25,7 +25,7 @@
 # family):
 #
 #   { target, enterprise, site, interface, iif,
-#     priority, table, from?, family?, suppressPrefixLength? }
+#     priority, table, from?, to?, family?, suppressPrefixLength? }
 #
 #   target    the runtime-target identity canonicalRoutes/canonicalRuntimeTargets
 #             already publish, so a renderer slices by the same key
@@ -42,6 +42,9 @@
 #             `[RoutingPolicyRule] IncomingInterface=` with the name it realized
 #   from      the source scope the rule selects on: a prefix, or the path of a
 #             runtime-published delegation (the address does not exist yet)
+#   to        the lane destination a return-path rule selects on (FS-370-HDS-010-
+#             SDS-010-SMS-101): the lane's own modelled source prefix. Absent on
+#             a forward-path rule, exactly as `from` is absent on a return rule
 #   family    4/6 when the model stated one; absent means both
 #
 # NOTHING HERE IS DERIVED FROM TOPOLOGY, NAMES OR ORDER
@@ -56,7 +59,7 @@
 #                                (FS-380-HDS-020-SDS-010-SMS-050)
 #   renderedIfName               the name the target realizes
 #
-# The three emitted rule families are the two the renderer used to build, in the
+# The emitted rule families are the ones the renderer used to build, in the
 # same order and with the same priorities:
 #
 #   1. select the lane table on the ingress            (tableRulePriority)
@@ -64,6 +67,8 @@
 #      table 254, SuppressPrefixLength 0 -- without it a main-table route is a
 #      bypass around policy, the whole reason the rule exists)
 #   3. the same pair scoped by `from` when the model published a source scope
+#   4. the same pair scoped by `to`, one per lane destination, so return traffic
+#      for the lane prefix selects the same lane table
 #
 # A runtime-published delegation (sourceFile) is emitted under
 # `dynamicRulePriority`, the priority the model reserves for it, so a static
@@ -211,6 +216,42 @@ let
         })
       ) dynamicList;
 
+  # THE DESTINATION-SCOPED RETURN-PATH RULES.
+  #
+  # FS-370-HDS-010-SDS-010-SMS-101 requires the policy node to install
+  # `to <lane-prefix> iif <upstream-face>` and the downstream-selector to
+  # install `to <access-subnet> iif <policy-face>`. The source-scoped rules
+  # above select a lane for traffic *from* a scope; they do not select one for
+  # the reply, whose source is outside the model and whose destination is the
+  # lane prefix. The destination is the lane's own modelled source prefix, so
+  # it comes from the same `policyRoutingSourcePrefixes` fact, never from an
+  # interface name or an address-text test. Both the table-select rule and its
+  # main-table suppress are emitted, matching the source-scoped pair.
+  destinationRulesForIngress =
+    entries:
+    { priority, table, iif }:
+    let
+      pair =
+        source:
+        [
+          (ruleFor {
+            inherit priority table iif;
+            to = source.prefix;
+            family = source.family or null;
+          })
+          (ruleFor {
+            inherit priority;
+            laneTable = table;
+            table = mainTable;
+            suppressPrefixLength = 0;
+            iif = iif;
+            to = source.prefix;
+            family = source.family or null;
+          })
+        ];
+    in
+    builtins.concatMap pair (entries.static);
+
   # WHICH INGRESSES FEED THIS INTERFACE'S TABLE.
   #
   # `policyRoutingSources` is keyed by rendered interface name and names MODEL
@@ -252,6 +293,7 @@ let
           dynamicPriority = positiveIntOr tablePriority alloc.dynamicRulePriority;
           suppressPriority = positiveIntOr tablePriority alloc.mainSuppressPriority;
           ingressNames = sourcesFor target interfaces renderedName;
+          destinationPrefixes = scopedEntriesFor (publishedPrefixes.${renderedName} or [ ]);
         in
         if table == null then
           [ ]
@@ -263,6 +305,11 @@ let
                 inherit table;
                 priority = tablePriority;
                 dynamicPriority = dynamicPriority;
+                iif = ingress;
+              }
+              ++ destinationRulesForIngress destinationPrefixes {
+                inherit table;
+                priority = tablePriority;
                 iif = ingress;
               }
             )
@@ -387,6 +434,7 @@ let
       rule.priority
       rule.table
       (rule.from or null)
+      (rule.to or null)
       (rule.family or null)
       (rule.suppressPrefixLength or null)
     ];
@@ -407,8 +455,8 @@ let
 
   sorted = builtins.sort (
     a: b:
-    builtins.toJSON [ a.target (a.priority or 0) (a.table or 0) (a.iif or "") (a.from or "") ] <
-    builtins.toJSON [ b.target (b.priority or 0) (b.table or 0) (b.iif or "") (b.from or "") ]
+    builtins.toJSON [ a.target (a.priority or 0) (a.table or 0) (a.iif or "") (a.from or "") (a.to or "") ] <
+    builtins.toJSON [ b.target (b.priority or 0) (b.table or 0) (b.iif or "") (b.from or "") (b.to or "") ]
   ) onePerCommand;
 in
 sorted
