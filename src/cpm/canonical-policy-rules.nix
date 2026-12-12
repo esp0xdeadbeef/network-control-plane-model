@@ -368,8 +368,53 @@ let
     in
     if enabled then builtins.filter (rule: rule != null) (map ruleForSource sources) else [ ];
 
+  # RELATION-SCOPED SELECTORS ARE PART OF THE PLAN.
+  #
+  # FS-270-HDS-010-SDS-010-SMS-020 requires a relation's forward and return
+  # selector to select the same policy-state owner before a directly connected
+  # or less-specific route can shortcut it. The control plane already publishes
+  # that selector on the target as `routeSelectionRules`; this is where it joins
+  # the canonical plan, so the renderer maps it instead of reconstructing it.
+  relationSelectorRulesFor =
+    targetName: entry:
+    let
+      target = entry.target;
+      selectors = listOrEmpty (
+        (attrsOrEmpty (target.effectiveRuntimeRealization or null)).routeSelectionRules or [ ]
+      );
+      ruleForSelector =
+        selector:
+        let
+          priority = selector.priority or null;
+          table = selector.tableId or null;
+          iif = selector.incomingInterface or null;
+          from = selector.sourcePrefix or null;
+          family = selector.family or null;
+        in
+        if
+          !(isInt priority)
+          || !(isInt table)
+          || !(builtins.isString iif)
+          || iif == ""
+          || !(isInt family)
+        then
+          null
+        else
+          ruleFor {
+            inherit priority table iif from family;
+          }
+          // {
+            target = targetName;
+            enterprise = entry.enterprise;
+            site = entry.site;
+            interface = selector.policyInterface or iif;
+          };
+    in
+    builtins.filter (rule: rule != null) (map ruleForSelector selectors);
+
   allRules =
     builtins.concatMap (pair: rulesForTarget pair.name pair) targetPairs
+    ++ builtins.concatMap (pair: relationSelectorRulesFor pair.name pair) targetPairs
     ++ builtins.concatMap (pair: runtimeOriginRulesFor pair.name pair) targetPairs;
 
   # ONE COMMAND, ONE ENTRY.
