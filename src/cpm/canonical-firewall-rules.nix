@@ -186,7 +186,29 @@ let
     let
       interfaces = interfacesOf target;
       local = localRenderedNames interfaces;
-      isInput = rule: builtins.elem (rule.toInterface or null) local;
+      # A TENANT DESTINATION IS FORWARDED, NOT TERMINATED.
+      #
+      # `localRenderedNames` lists the target's tenant/edge surfaces, which is
+      # the right signal for a service the box itself hosts: a tenant querying
+      # its access resolver reaches the resolver process, so the pair belongs in
+      # `input`. It is the wrong signal for a service or endpoint in that
+      # tenant: the access node is a router there, and the packet must cross its
+      # forward chain to the tenant bridge. The model already states which one a
+      # rule is -- `to.kind = "tenant"` names a tenant endpoint/space, while
+      # `to.kind = "service"` names a hosted service -- so classify from that
+      # fact instead of the interface's sourceKind.
+      #
+      # Measured on the cobalt HAT: `allow-clients-to-tang` was published on
+      # access-unlock as an input pair (`iif access-unlock`, no `oifname`) even
+      # though its `toInterface` is `unlock` and the Tang box is a separate
+      # tenant workload. The rendered input chain accepted a packet the kernel
+      # only ever presents to the forward hook, so the request never reached
+      # Tang while DNS (a service genuinely hosted on the access node) still
+      # worked.
+      isInput =
+        rule:
+        builtins.elem (rule.toInterface or null) local
+        && ((attrsOrEmpty (rule.to or null)).kind or null) != "tenant";
       rules = forwardingRulesOf target;
     in
     {

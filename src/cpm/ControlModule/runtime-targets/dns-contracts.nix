@@ -551,8 +551,28 @@ let
       hasModeledUpstream =
         listOrEmpty (dns.forwarders or null) != [ ]
         || listOrEmpty (dns.upstreamResolvers or null) != [ ];
+      hasLocalListener = listOrEmpty (dns.listen or null) != [ ];
     in
-    if (target.role or null) == "access" && hasExplicitEgress && hasModeledUpstream && sourcePrefixes != [ ] then
+    # A LOCAL-ONLY RESOLVER STILL ORIGINATES REPLIES.
+    #
+    # `hasModeledUpstream` covered forwarders, but a resolver that serves only
+    # its own namespace (for example the unlock tenant resolver, whose policy
+    # refuses everything outside `unlock.home.arpa`) has no forwarders and no
+    # upstreamResolvers. It still originates UDP replies from its service
+    # identity (`10.2.90.1`) to the querying client prefix, and the reply has no
+    # ingress selector. Without an origin contract the reply used the kernel's
+    # ambient main table, which has no route to the clients tenant; the query
+    # arrived and was accepted, and the client timed out with no answer.
+    #
+    # A modeled DNS listener is therefore an origin surface in its own right,
+    # regardless of whether it forwards upstream. The contract stays scoped to
+    # the access role and to the addresses the model named (sourcePrefixes is
+    # derived from listen/outgoing interfaces, never a renderer guess).
+    if
+      (target.role or null) == "access"
+      && sourcePrefixes != [ ]
+      && (hasModeledUpstream || hasExplicitEgress || hasLocalListener)
+    then
       {
         enabled = true;
         source = "dns-service";
@@ -574,6 +594,46 @@ let
     else
       target // {
         runtimeOriginEgress = mergeRuntimeOriginEgress (target.runtimeOriginEgress or null) contract;
+      };
+
+  # THE CONTRACT MUST REACH THE ROUTE IT NAMES.
+  #
+  # `runtimeOriginEgress.preferredSources` is only a declaration until the
+  # modeled default route carries it: `canonicalPolicyRules.runtimeOriginRulesFor`
+  # selects the table by matching `route.preferredSource` to the resolver's
+  # source address, and the renderer emits a `from <resolver>/32 lookup <table>`
+  # rule from that match. The forwarding-resolver path already applied this
+  # (`addForwarderRoutes`), but the *upstream-resolver* path did not: an access
+  # resolver with `upstreamResolvers = [ named-core-resolver, unlock-dns ]` and
+  # no plain `forwarders` got the contract and still originated from the
+  # ambient main table. Measured on the cobalt HAT: the resolver answered public
+  # names (its named core route is in the lane table) and returned SERVFAIL for
+  # `tang.unlock.home.arpa`, because the unlock peer prefix was only in table
+  # 1002 and no rule selected that table for the resolver's own source.
+  #
+  # This is the same preferred-source mechanic, applied to the same contract,
+  # for the resolver shape that is actually rendered here. It decorates exactly
+  # one modeled default per family and invents no route.
+  addDnsServiceRuntimeOriginRoutes =
+    target:
+    let
+      runtimeOrigin = attrsOrEmpty (target.runtimeOriginEgress or null);
+      enabled =
+        (runtimeOrigin.enabled or false)
+        && (runtimeOrigin.source or null) == "dns-service";
+      effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
+      interfaces = attrsOrEmpty (effective.interfaces or null);
+    in
+    if !enabled || interfaces == { } then
+      target
+    else
+      target
+      // {
+        effectiveRuntimeRealization =
+          effective
+          // {
+            interfaces = runtimeOriginEgress.applyToInterfaces runtimeOrigin interfaces;
+          };
       };
 
   synthesizeRouterSelfDns = target:
@@ -1011,8 +1071,10 @@ let
     };
   targetWithDnsServiceRuntimeOriginEgress =
     addDnsServiceRuntimeOriginEgress targetWithDnsContracts dnsWithTrafficClassifications;
+  targetWithDnsServiceRuntimeOriginRoutes =
+    addDnsServiceRuntimeOriginRoutes targetWithDnsServiceRuntimeOriginEgress;
   targetWithResolverAdvertisementContracts =
-    addResolverAdvertisementContracts targetWithDnsServiceRuntimeOriginEgress;
+    addResolverAdvertisementContracts targetWithDnsServiceRuntimeOriginRoutes;
 # FINAL NORMALISATION: A RESOLVER WITH A PLAIN FORWARDER IS NOT SOURCE-PINNED.
 #
 # Three separate writers contribute `outgoingInterfaces` to a target's dns record
