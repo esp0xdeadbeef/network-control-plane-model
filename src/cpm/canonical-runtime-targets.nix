@@ -70,6 +70,21 @@ let
                 # re-read from the model.
                 interfaces =
                   (target.effectiveRuntimeRealization or { }).interfaces or { };
+                # THE RESOLVER'S OWN EGRESS CONTRACT IS A NAMED FACT.
+                #
+                # `runtimeOriginEgress` is the model's statement that this
+                # target's service identity originates traffic (an access
+                # resolver forwarding to the unlock resolver or the core
+                # resolver), which source prefixes it uses, and which interface
+                # carries the modeled default. The renderer consumes it from the
+                # canonical target; omitting it here made a booted access node
+                # originate the DNS query from the kernel's ambient main table,
+                # which has no route to the peer tenant, so every local name
+                # answered SERVFAIL while forwarded public names still worked.
+                #
+                # Named projections only: this is the contract, not a model
+                # dump. A target without the contract publishes null.
+                runtimeOriginEgress = target.runtimeOriginEgress or null;
                 # THE WHOLE-NODE BLOB IS GONE, ON PURPOSE.
                 #
                 # `facts = target` republished the entire modelled target --

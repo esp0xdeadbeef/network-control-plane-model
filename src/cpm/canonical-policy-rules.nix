@@ -142,6 +142,34 @@ let
       }) present
     );
 
+  # AN UNSCOPED TABLE RULE IS A FALLBACK, NOT A LANE SELECTOR.
+  #
+  # `policyRoutingAllocation.tableRulePriority` is the lane's table id (1001,
+  # 1006, ...), so the unscoped pair used to be emitted at exactly that
+  # priority. On a target whose several lanes share one ingress -- the core
+  # interface of every selector -- the numerically lowest table then matched
+  # ALL traffic on that ingress, before the destination-scoped return rules.
+  #
+  # Measured 2026-12-13 on the cobalt HAT, upstream-selector:
+  #
+  #   1001: from all iif p2p-cor-ups-sel lookup 1001
+  #   1006: from all to 10.2.30.0/24 iif p2p-cor-ups-sel lookup 1006
+  #   ip route get 10.2.30.100 from 1.1.1.1 iif p2p-cor-ups-sel
+  #     -> via 10.1.0.16 dev p2p-cor-ups-sel table 1001   (back to the core)
+  #
+  # The return packet was handed back to the core and the tenant got no reply,
+  # even though the forward path, NAT and the core were all correct. Removing
+  # the 1001 catch-all at runtime made the same probe pass (3/3), and the
+  # 1006 destination rule then selected the policy face.
+  #
+  # The fallback therefore has to sort AFTER every destination-scoped rule
+  # (and after the 11000-range main suppress and the renderer's 21000-range
+  # lane fallback), but still BEFORE the kernel's 32766 main rule. 30000 + the
+  # table id gives a unique slot in that window and leaves the scoped pairs at
+  # their modelled priorities.
+  unscopedRulePriorityBase = 30000;
+  unscopedRulePriority = table: unscopedRulePriorityBase + table;
+
   # THE MAIN-TABLE SUPPRESS. Named once so the two spellings cannot drift.
   mainTable = 254;
   suppressMain = { priority, table, from ? null, family ? null }: {
@@ -197,7 +225,10 @@ let
       dynamicList = entries.dynamic;
     in
     if scopedList == [ ] && dynamicList == [ ] then
-      map (rule: rule // { iif = iif; }) (pair { inherit priority table suppressPriority; })
+      map (rule: rule // { iif = iif; }) (pair {
+        priority = unscopedRulePriority table;
+        inherit table suppressPriority;
+      })
     else
       builtins.concatMap (
         source:
