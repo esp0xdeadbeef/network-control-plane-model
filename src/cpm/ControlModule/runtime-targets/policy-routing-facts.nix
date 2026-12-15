@@ -252,7 +252,12 @@ let
           familyEntries =
             family: dstField:
             map
-              (route: { inherit family; prefix = route.dst or null; access = (attrsOrEmpty (route.intent or null)).accessNode or null; })
+              (route: {
+                inherit family;
+                prefix = route.dst or null;
+                sourceFile = route.sourceFile or null;
+                access = (attrsOrEmpty (route.intent or null)).accessNode or null;
+              })
               (if builtins.isList (routes.${dstField} or null) then routes.${dstField} else [ ]);
         in
         familyEntries 4 "ipv4" ++ familyEntries 6 "ipv6";
@@ -262,14 +267,42 @@ let
         access:
         lib.unique (
           map
-            (entry: { inherit (entry) family prefix; })
+            (entry:
+              { inherit (entry) family; }
+              // (if builtins.isString entry.prefix then
+                    { inherit (entry) prefix; }
+                  else
+                    { inherit (entry) sourceFile; })
+            )
             (builtins.filter (
-              entry: entry != null && builtins.isString entry.prefix
+              entry:
+              entry != null
+              && (builtins.isString entry.prefix || builtins.isString entry.sourceFile)
             ) (
               map
                 (entry: if entry.access == access then entry else null)
                 accessRoutes
             ))
+        );
+      # A runtime-routed prefix is published as a sourceFile route on the
+      # interface that owns it. Include it on that interface's own scope too so
+      # the ingress rule can select the lane table before the address exists.
+      ownRuntimePrefixesFor =
+        name:
+        let
+          iface = attrsOrEmpty interfaces.${name};
+          routes = attrsOrEmpty (iface.routes or null);
+          ipv6Routes = routes.ipv6 or null;
+        in
+        lib.unique (
+          map
+            (route: { family = 6; inherit (route) sourceFile; })
+            (builtins.filter
+              (route:
+                builtins.isAttrs route
+                && builtins.isString (route.sourceFile or null)
+                && ((attrsOrEmpty (route.intent or null)).kind or null) == "runtime-routed-prefix-return")
+              (if builtins.isList ipv6Routes then ipv6Routes else [ ]))
         );
       prefixesForInterface =
         name:
@@ -344,7 +377,7 @@ let
       map (name: {
         name = renderedNameFor interfaces name;
         value = lib.unique (
-          prefixesForInterface name ++ tenantNetworkPrefixesFor name ++ forwardingSourcePrefixesFor name
+          prefixesForInterface name ++ ownRuntimePrefixesFor name ++ tenantNetworkPrefixesFor name ++ forwardingSourcePrefixesFor name
         );
       }) (namesOf interfaces)
     );

@@ -262,28 +262,46 @@ let
   # main-table suppress are emitted, matching the source-scoped pair.
   destinationRulesForIngress =
     entries:
-    { priority, table, iif }:
+    { priority, table, iif, dynamicPriority ? priority, dynamicSuppressPriority ? priority }:
     let
       pair =
-        source:
+        { to, rulePriority, suppressPriority, family }:
         [
           (ruleFor {
-            inherit priority table iif;
-            to = source.prefix;
-            family = source.family or null;
+            priority = rulePriority;
+            table = table;
+            iif = iif;
+            inherit to;
+            inherit family;
           })
           (ruleFor {
-            inherit priority;
+            priority = suppressPriority;
             laneTable = table;
             table = mainTable;
             suppressPrefixLength = 0;
             iif = iif;
-            to = source.prefix;
-            family = source.family or null;
+            inherit to;
+            inherit family;
           })
         ];
+      staticRules = builtins.concatMap
+        (source: pair {
+          to = source.prefix;
+          rulePriority = priority;
+          suppressPriority = priority;
+          family = source.family or null;
+        })
+        entries.static;
+      dynamicRules = builtins.concatMap
+        (source: pair {
+          to = source.sourceFile;
+          rulePriority = dynamicPriority;
+          suppressPriority = dynamicSuppressPriority;
+          family = source.family or null;
+        })
+        entries.dynamic;
     in
-    builtins.concatMap pair (entries.static);
+    staticRules ++ dynamicRules;
 
   # WHICH INGRESSES FEED THIS INTERFACE'S TABLE.
   #
@@ -463,6 +481,8 @@ let
               ++ destinationRulesForIngress destinationPrefixes {
                 inherit table;
                 priority = tablePriority;
+                dynamicPriority = dynamicPriority;
+                dynamicSuppressPriority = suppressPriority;
                 iif = ingress;
               }
             )
