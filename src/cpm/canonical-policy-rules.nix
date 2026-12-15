@@ -467,8 +467,112 @@ let
               }
             )
           ) ingressNames;
+
+      # FS-315-HDS-010-SDS-010-SMS-040: a locally originated packet (an ICMP
+      # time-exceeded/unreachable or a path-MTU error) carries no ingress
+      # selector, so the ingress-scoped return rules cannot select its lane.
+      # Emit the same modeled destination-to-lane relation without `iif`, at a
+      # priority ahead of the generic target-originated fallback, only for a
+      # (table, prefix) pair where that table actually carries a modeled route
+      # to the prefix. No route is copied between lanes.
+      selectionForTarget = attrsOrEmpty (
+        (attrsOrEmpty (target.effectiveRuntimeRealization or null)).targetOriginatedSelection or null
+      );
+      selectionMainPriority = selectionForTarget.mainSelectionPriority or null;
+      originReturnPriority =
+        if isInt selectionMainPriority && selectionMainPriority > 1 then
+          selectionMainPriority - 1
+        else
+          null;
+      interfaceTableOf =
+        ifName:
+        let
+          iface = attrsOrEmpty interfaces.${ifName};
+          alloc = allocationFor iface;
+        in
+        if alloc.tableId != null then alloc.tableId else alloc.laneTableId;
+      routeFamily =
+        route:
+        let
+          family = route.family or null;
+          dst = route.dst or null;
+        in
+        if isInt family then
+          family
+        else if builtins.isString dst && lib.hasInfix ":" dst then
+          6
+        else
+          4;
+      routePrefixesOf =
+        ifName:
+        let
+          iface = attrsOrEmpty interfaces.${ifName};
+          routes = attrsOrEmpty (iface.routes or null);
+        in
+        builtins.filter (value: value != null) (
+          map (
+            route:
+            let
+              dst = if builtins.isAttrs route then route.dst or null else null;
+            in
+            if builtins.isString dst then { inherit dst; family = routeFamily route; } else null
+          ) (listOrEmpty (routes.ipv4 or null) ++ listOrEmpty (routes.ipv6 or null))
+        );
+      allModeledRoutePrefixes =
+        builtins.filter (value: value != null) (
+          builtins.concatMap (
+            ifName:
+            map (entry: entry // { table = interfaceTableOf ifName; }) (routePrefixesOf ifName)
+          ) interfaceNames
+        );
+      tableCarriesPrefix =
+        table: prefix: family:
+        builtins.any (
+          entry:
+          entry.table == table && entry.dst == prefix && entry.family == family
+        ) allModeledRoutePrefixes;
+      originReturnRules =
+        if originReturnPriority == null then
+          [ ]
+        else
+          builtins.concatMap (
+            ifName:
+            let
+              table = interfaceTableOf ifName;
+              renderedName = renderedNameFor interfaces ifName;
+              destinations = (scopedEntriesFor (publishedPrefixes.${renderedName} or [ ])).static;
+            in
+            if table == null then
+              [ ]
+            else
+              builtins.filter (value: value != null) (
+                map (
+                  source:
+                  let
+                    family =
+                      if isInt (source.family or null) then
+                        source.family
+                      else if lib.hasInfix ":" source.prefix then
+                        6
+                      else
+                        4;
+                  in
+                  if tableCarriesPrefix table source.prefix family then
+                    ruleFor {
+                      inherit (provenance) target enterprise site;
+                      interface = ifName;
+                      priority = originReturnPriority;
+                      table = table;
+                      to = source.prefix;
+                      family = family;
+                    }
+                  else
+                    null
+                ) destinations
+              )
+          ) interfaceNames;
     in
-    builtins.concatMap rulesForInterface interfaceNames;
+    builtins.concatMap rulesForInterface interfaceNames ++ originReturnRules;
 
   enterpriseNames = lib.sort builtins.lessThan (builtins.attrNames (cpm.data or { }));
 

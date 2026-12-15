@@ -758,11 +758,31 @@ let
           iface // { policyRoutingAllocation = alloc // { tableId = lane.tableId; }; }
         else
           iface;
+      finalInterfaces = builtins.mapAttrs (_ifName: iface: syncAllocation iface) stamped;
+      previousSelection = attrsOrEmpty (effective.targetOriginatedSelection or null);
+      ownerInterfaceName = previousSelection.ownerInterface or null;
+      finalOwnerTable =
+        if builtins.isString ownerInterfaceName && builtins.hasAttr ownerInterfaceName finalInterfaces then
+          let
+            ownerAlloc = attrsOrEmpty (finalInterfaces.${ownerInterfaceName}.policyRoutingAllocation or null);
+          in
+          ownerAlloc.tableId or null
+        else
+          null;
+      finalSelection =
+        if previousSelection == { } then
+          null
+        else if builtins.isInt finalOwnerTable then
+          previousSelection // { tableId = finalOwnerTable; }
+        else
+          previousSelection;
     in
     target
     // {
       effectiveRuntimeRealization = effective // {
-        interfaces = builtins.mapAttrs (_ifName: iface: syncAllocation iface) stamped;
+        interfaces = finalInterfaces;
+      } // lib.optionalAttrs (finalSelection != null) {
+        targetOriginatedSelection = finalSelection;
       };
     };
 
