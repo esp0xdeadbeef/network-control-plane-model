@@ -762,11 +762,19 @@ let
         else
           lib.unique (builtins.concatMap (name: peerPrefix interfaces.${name}) (builtins.attrNames interfaces));
 
-      # The fabric listen addresses are part of the listener identity: FS-540
-      # requires outgoingInterfaces == listen, and a recursion source must be a
-      # real listener. Keeping them out of `listeners` made `listen` list an
-      # address the resolver would not bind from.
-      listeners = lib.unique (advertisedListeners ++ fabricListeners);
+      # FS-540-HDS-010-SDS-010-SMS-045 requires outgoingInterfaces == listen, and a recursion source
+      # must be a real listener.  A resolver that advertises a service identity
+      # (DHCP/RA listener such as an access resolver's tenant gateway address)
+      # already has its resolution identity from that address; adding the
+      # fabric p2p /31 to the identity made unbound send recursive queries from
+      # e.g. 10.1.0.2, for which the transit hops have no return route (the
+      # reply looped back into the core) while the relation firewall only
+      # authorized the advertised resolver address.  Only a resolver with no
+      # advertised listener (a core/policy service) needs fabric listeners to
+      # bind a reachable service identity.
+      listeners = lib.unique (
+        advertisedListeners ++ (if advertisedListeners == [ ] then fabricListeners else [ ])
+      );
       sources = advertisedDnsSources advertisements;
       derivedReverseZones = builtins.filter (z: z != null) (map reverseZoneForCidr sources);
       listenerPolicyForwarders = policyDerivedDnsForwardersForListeners listeners;

@@ -360,11 +360,35 @@ let
   # 10.1.0.25). On the policy node the requester route must follow the same
   # service-facing next hop (`via 10.1.0.41 dev up-clients`) or it beats the
   # fabric /31 that names the real hop and the query is reflected.
+  # The destination service may itself live behind the ingress lane: a tenant's
+  # local resolver address sits inside the tenant subnet that `fromIface`
+  # already reaches through a modelled internal-reachability route.  Sending a
+  # host route for it across the policy-facing selector lane shadows that
+  # covering route and reflects resolver replies back to policy (measured on the
+  # cobalt HAT: downstream table 1010 had `10.2.31.1/32 via policy` beating
+  # `10.2.31.0/24 via access`, so a DNS reply for 10.2.31.1 looped until TTL 0).
+  # In that case the service-facing hop IS the ingress lane; do not synthesize a
+  # remote route through `toIface`.
+  serviceEndpointCoveredByIngress =
+    fromIface: service:
+    let
+      bare = a: builtins.head (lib.splitString "/" a);
+    in
+    builtins.any
+      (family:
+        builtins.any
+          (addr: coveredByModelledPrefix family fromIface (bare addr))
+          (providerAddresses family service))
+      [ 4 6 ];
+
   servicesViaToInterface =
     { targetIsPolicy, fromIface, toIface, fromIfName, toIfName, service }:
-    targetIsPolicy
-    || (laneKindFor fromIface == "uplink" && laneKindFor toIface == "access-uplink")
-    || (fromIfName != toIfName && !ownsServiceAddress service fromIface);
+    if serviceEndpointCoveredByIngress fromIface service then
+      false
+    else
+      targetIsPolicy
+      || (laneKindFor fromIface == "uplink" && laneKindFor toIface == "access-uplink")
+      || (fromIfName != toIfName && !ownsServiceAddress service fromIface);
 
   # The requester leg always carries the requester lane tag, on every node
   # including policy: that tag is what places the endpoint prefix in the
@@ -387,8 +411,10 @@ let
       ;
   };
   inherit (serviceEndpointRoutes)
+    coveredByModelledPrefix
     endpointRoutes
     externalServiceRules
+    providerAddresses
     serviceRecords
     ;
 

@@ -182,13 +182,20 @@ let
     else if behavior.isSelector && has "fabricFacing" name then
       lib.filter (other: has "edgeFacing" other && sameAccess interfaces name other) names
     else if behavior.isUpstreamSelector && has "coreFacing" name then
-      lib.unique (
-        [ name ] ++ lib.filter (other: has "exitFacing" other && sameUplink interfaces name other) names
-      )
+      # An uplink egress table is fed by the policy-facing lanes, not by its
+      # own core-facing ingress: a reply arriving from the core is return
+      # traffic and must follow the destination-scoped rules into the
+      # policy-facing lane's table.  Including `name` made every source prefix
+      # also select the core-facing table on ingress from the core, which sent
+      # resolver replies (source = core service identity) back to the core
+      # instead of toward the tenant (measured on the cobalt HAT: upstream
+      # selector table 1003 had `from 10.1.1.10/32 iif core-vpn-facing lookup
+      # 1003` ahead of the destination rule for 10.2.31.0/24).
+      lib.filter (other: has "exitFacing" other && sameUplink interfaces name other) names
     else if behavior.isUpstreamSelector && has "exitFacing" name then
-      lib.unique (
-        [ name ] ++ lib.filter (other: has "coreFacing" other && sameUplink interfaces name other) names
-      )
+      # Symmetric: the policy-facing lane's table carries the return path,
+      # selected by ingress from the core-facing peer, not by its own ingress.
+      lib.filter (other: has "coreFacing" other && sameUplink interfaces name other) names
     else if behavior.isPolicy && has "fabricFacing" name then
       lib.filter (
         other: has "fabricFacing" other || (has "exitFacing" other && sameAccess interfaces name other)

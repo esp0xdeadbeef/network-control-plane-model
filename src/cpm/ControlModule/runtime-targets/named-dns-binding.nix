@@ -746,7 +746,15 @@ let
       # resolver's forwarders.
       overlayDnsFile =
         let
-          overlayNames = listOrEmpty uplinks;
+          # The overlay provider contract is selected by the binding's
+          # compiler-resolved egress surface (e.g. ["onyx"] / ["opal"]), which
+          # is the actual uplink name.  `uplinks` above comes from
+          # `relationEgressSurfaces` on the service->external relation and, for
+          # a relation that pins `to.scope = "core-vpn-onyx"`, yields the scope
+          # name rather than the uplink.  Looking the overlay up by that scope
+          # found no provider contract, silently left the VPN resolver
+          # iterative, and DNS through the tunnel timed out.
+          overlayNames = if selectedUplinks != [ ] then selectedUplinks else listOrEmpty uplinks;
           firstOverlay = if overlayNames == [ ] then null else builtins.head overlayNames;
           overlay = if firstOverlay == null then { } else attrsOrEmpty (overlayProvisioning.${firstOverlay} or null);
           providerContract = attrsOrEmpty (overlay.providerContract or null);

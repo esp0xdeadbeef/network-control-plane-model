@@ -88,6 +88,78 @@ let
     && hasDelegatedPublicEgressRoute iface
   ) interfaceRecords;
 
+  # A DNS resolver's modeled source identity is its `services.dns.outgoingInterfaces`
+  # (which the CPM requires to equal its `listen` identity).  For an access
+  # resolver that includes both the tenant-facing service address and the
+  # fabric listener addresses added by `synthesizeRouterSelfDns`; the relation
+  # firewall must authorize every one of them, or the resolver's outgoing query
+  # can source from an authorized listener that the relation drops.  Provider
+  # endpoints in `services` name the requester-facing service addresses only,
+  # so augment those records here (model-derived, never an interface-name guess).
+  servicesForRules =
+    let
+      targetDnsIdentity =
+        target:
+        let
+          dns = attrsOrEmpty ((attrsOrEmpty (target.services or null)).dns or null);
+          outgoing = listOrEmpty (dns.outgoingInterfaces or null);
+          listen = listOrEmpty (dns.listen or null);
+          sources = if outgoing != [ ] then outgoing else listen;
+        in
+        builtins.filter (value: builtins.isString value && value != "") sources;
+      isV4 = value: builtins.isString value && lib.hasInfix "." value && !(lib.hasInfix ":" value);
+      endpointAddresses =
+        service:
+        builtins.concatLists (
+          map
+            (endpoint:
+              let
+                ep = attrsOrEmpty endpoint;
+              in
+              listOrEmpty (ep.ipv4 or null) ++ listOrEmpty (ep.ipv6 or null))
+            (listOrEmpty (service.providerEndpoints or null))
+        );
+      augmented =
+        service:
+        let
+          svc = attrsOrEmpty service;
+          addresses = lib.unique (endpointAddresses svc);
+          resolvedTargets =
+            if addresses == [ ] then
+              [ ]
+            else
+              builtins.filter
+                (
+                  target:
+                  let
+                    identity = targetDnsIdentity target;
+                  in
+                  identity != [ ] && builtins.any (addr: builtins.elem addr identity) addresses
+                )
+                (builtins.attrValues runtimeTargets);
+          extraAddresses = lib.unique (
+            builtins.concatLists (map targetDnsIdentity resolvedTargets)
+          );
+          trulyExtra = builtins.filter (addr: !(builtins.elem addr addresses)) extraAddresses;
+        in
+        if (svc.trafficType or null) != "dns" || trulyExtra == [ ] then
+          svc
+        else
+          svc
+          // {
+            providerEndpoints =
+              listOrEmpty (svc.providerEndpoints or null)
+              ++ [
+                {
+                  name = svc.name;
+                  ipv4 = builtins.filter isV4 trulyExtra;
+                  ipv6 = builtins.filter (addr: !(isV4 addr)) trulyExtra;
+                }
+              ];
+          };
+    in
+    map augmented (listOrEmpty services);
+
   addressFamily =
     value: if builtins.isString value && builtins.match ".*:.*" value != null then 6 else 4;
 
@@ -276,9 +348,9 @@ if role == "access" then
       targetLogicalNode = (attrsOrEmpty (target.logicalNode or null)).name or null;
       endpointBindings = attrsOrEmpty policyEndpointBindings;
       relations = siteRelations;
+      services = servicesForRules;
       inherit
         localInterfaces
-        services
         trafficPaths
         trafficTypeMatches
         transitInterfaces
@@ -298,8 +370,8 @@ else if role == "downstream-selector" || role == "upstream-selector" then
             buildDownstreamSelectorRules {
               endpointBindings = attrsOrEmpty policyEndpointBindings;
               relations = siteRelations;
+              services = servicesForRules;
               inherit
-                services
                 trafficPaths
                 trafficTypeMatches
                 transitInterfaces
@@ -311,9 +383,9 @@ else if role == "downstream-selector" || role == "upstream-selector" then
               endpointBindings = attrsOrEmpty policyEndpointBindings;
               relations = siteRelations;
               egressEnabled = egressSelectorEnabled;
+              services = servicesForRules;
               inherit
                 overlayNames
-                services
                 trafficTypeMatches
                 transitInterfaces
                 ;
@@ -332,8 +404,8 @@ else if role == "policy" then
       rules = buildPolicyRules {
         endpointBindings = attrsOrEmpty policyEndpointBindings;
         relations = siteRelations;
+        services = servicesForRules;
         inherit
-          services
           sharedServicePolicyAtoms
           trafficTypeMatches
           transitInterfaces

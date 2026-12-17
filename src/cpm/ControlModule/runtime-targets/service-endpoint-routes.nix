@@ -250,6 +250,7 @@ in
     endpointRoutes
     externalServiceRules
     prefixContainsAddress
+    providerAddresses
     serviceRecords
     ;
 }
