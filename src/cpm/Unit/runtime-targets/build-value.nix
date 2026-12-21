@@ -10,10 +10,10 @@
   nodePath,
   nodeName,
   nodeAttrs,
-  # FS-322-HDS-010-SDS-010-SMS-020 resolves a selection to the *selected scope
+  # FS-322 resolves a selection to the *selected scope
   # offered prefixes*, which needs the sibling nodes. Only the full
   # build-target pass has them; a focused caller that constructs one target in
-  # isolation (the FS-250-HDS-010-SDS-010-SMS-010 case imports this file directly) has no
+  # isolation (the FS-250 case imports this file directly) has no
   # siblings to give. Default to none, so the contract stays "resolve against
   # whatever siblings are supplied" instead of turning the parameter into a
   # hard requirement that breaks every isolated caller.
@@ -49,7 +49,7 @@ let
     else if builtins.isAttrs value then builtins.attrValues value
     else [ ];
 
-  # FS-322-HDS-010-SDS-010-SMS-020: a selection is emitted as the ordered
+  # FS-322: a selection is emitted as the ordered
   # selected scopes *together with their member uplinks*. The member uplinks of
   # a scope are the uplinks it owns -- declared on the node itself, or, for a
   # scope that is an uplink rather than a node, the lanes that carry it.
@@ -139,7 +139,7 @@ in
             addr6 = requireString "${nodePath}.loopback.ipv6" (loopback.ipv6 or null);
           };
           interfaces = effectiveRuntimeInterfaces;
-          # FS-322-HDS-010-SDS-010-SMS-020: per-scope resolved reachability. A
+          # FS-322: per-scope resolved reachability. A
           # scope's reachability is what it offers plus what it selects, joined
           # here from the compiler's normalized offers/selects. It is never
           # derived from permission relations: URS states reachability and

@@ -1,6 +1,6 @@
 { common }:
 
-# FS-270-HDS-010-SDS-010-SMS-010: post-DNAT hop-continuity evaluation.
+# FS-270: post-DNAT hop-continuity evaluation.
 #
 # A post-DNAT public-ingress flow is the SAME modeled payload tuple through
 # every selector, policy, access, and target-facing hop. DNAT plus a bounded
@@ -289,7 +289,7 @@ let
   brokenRecords = builtins.filter (record: !record.ok) hopRecords;
 
   base = {
-    module = "FS-270-HDS-010-SDS-010-SMS-010";
+    module = "FS-270";
     kind = "post-dnat-hop-continuity";
     tuple = tupleRecord;
     inherit hopRecords;

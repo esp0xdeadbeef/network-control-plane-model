@@ -33,13 +33,13 @@ let
     else [ ];
 
   # Renderer-neutral secret base path from inventory (no platform enumeration)
-  # FS-310-HDS-010-SDS-010-SMS-110: CPM is renderer-neutral and must not
+  # FS-310: CPM is renderer-neutral and must not
   # enumerate platform substrates for path computation.
   # Defaults to "/run/secrets" for backward compatibility; inventory can override.
   secretBasePath = inventory.secretBasePath or "/run/secrets";
 
   # Validate a single source record's runtimePath is an abstract reference name
-  # (no leading /) per FS-820-HDS-010-SDS-010-SMS-030
+  # (no leading /) per FS-820
   validSource = source:
     let
       sourceId = source.id or "unknown";
@@ -49,10 +49,10 @@ let
     in
     if !(isNonEmptyString rtPath) then
       failInventory "${sourcePath}.reference.runtimePath"
-        "FS-820-HDS-010-SDS-010-SMS-030: runtimePath must be an abstract reference name (non-empty string)"
+        "FS-820: runtimePath must be an abstract reference name (non-empty string)"
     else if builtins.substring 0 1 rtPath == "/" then
       failInventory "${sourcePath}.reference.runtimePath"
-        "FS-820-HDS-010-SDS-010-SMS-030: runtimePath must be an abstract reference name (no leading /), got fixed path '${rtPath}'"
+        "FS-820: runtimePath must be an abstract reference name (no leading /), got fixed path '${rtPath}'"
     else
       source;
 
@@ -98,7 +98,7 @@ let
       }) validatedSources
     );
 
-  # ── FS-820-HDS-010-SDS-010-SMS-030: Policy boundary classification ────────
+  # ── FS-820: Policy boundary classification ────────
 
   # Classification enumeration: fields that when present in source binding
   # metadata indicate unauthorized policy creation (SN1)
@@ -120,7 +120,7 @@ let
     "trustAnchor"
   ];
 
-  # ── FS-840-HDS-010-SDS-010-SMS-020 SN2: Plaintext secret in delivery guard ──
+  # ── FS-840 SN2: Plaintext secret in delivery guard ──
 
   # Field names that indicate plaintext secret content (actual key material
   # rather than path references) in source records. When any of these fields
@@ -160,11 +160,11 @@ let
         declarationId = declId;
         diagnosticName = "POLICY_BEARING_SOURCE_BINDING";
         policyFields = foundFields;
-        diagnostic = "FS-820-HDS-010-SDS-010-SMS-030 SN1: source binding '${bindingId}' contains policy-bearing metadata field(s) ${
+        diagnostic = "FS-820 SN1: source binding '${bindingId}' contains policy-bearing metadata field(s) ${
           builtins.concatStringsSep ", " foundFields
         }; source bindings are credential realization data only and shall not create network policy";
         gampIds = [
-          "FS-820-HDS-010-SDS-010-SMS-030"
+          "FS-820"
         ];
       }
     else
@@ -192,11 +192,11 @@ let
         diagnosticName = "TRUST_BOUNDARY_SOURCE_BINDING";
         trustFields = foundFields;
         affectedTenant = affectedTenant;
-        diagnostic = "FS-820-HDS-010-SDS-010-SMS-030 SN2: source binding '${bindingId}' contains trust-boundary metadata field(s) ${
+        diagnostic = "FS-820 SN2: source binding '${bindingId}' contains trust-boundary metadata field(s) ${
           builtins.concatStringsSep ", " foundFields
         } (affected tenant '${affectedTenant}'); source bindings are credential realization data only and shall not create trust boundaries";
         gampIds = [
-          "FS-820-HDS-010-SDS-010-SMS-030"
+          "FS-820"
         ];
       }
     else
@@ -211,8 +211,8 @@ let
   # Filter source bindings to only policy-neutral bindings for downstream consumption
   policyNeutralBindings = builtins.filter isBindingPolicyNeutral sourceBindings;
 
-  # Build scoped delivery records from source bindings per FS-840-HDS-010-SDS-010-SMS-010
-  # Only process policy-neutral bindings per FS-820-HDS-010-SDS-010-SMS-030
+  # Build scoped delivery records from source bindings per FS-840
+  # Only process policy-neutral bindings per FS-820
   deliveryRecordForBinding = binding:
     let
       decl = declLookup.${binding.declarationId} or null;
@@ -240,18 +240,18 @@ let
         then decl.authorizedScope
         else null;
       mediatedPath = mediatedPath;
-      # Explicit secret-reference field per FS-840-HDS-010-SDS-010-SMS-020:
+      # Explicit secret-reference field per FS-840:
       # delivery records carry secret references (paths), never plaintext values.
       secretReference = mediatedPath;
       sourceClass = binding.sourceClass or (if src != null then src.sourceClass else null);
       gampIds = [
-        "FS-840-HDS-010-SDS-010-SMS-010"
+        "FS-840"
       ];
     };
 
   deliveryRecords = builtins.map deliveryRecordForBinding policyNeutralBindings;
 
-  # Build readiness diagnostics per FS-840-HDS-010-SDS-010-SMS-030
+  # Build readiness diagnostics per FS-840
   # Reject when material is not supplied by source (e.g., reference-only secrets
   # require deployment to actually place the material)
   readinessDiagnosticForRecord = record:
@@ -267,15 +267,15 @@ let
         scope = record.deliveryScope;
         mediatedPath = record.mediatedPath;
         materialAccess = materialAccess;
-        diagnostic = "FS-840-HDS-010-SDS-010-SMS-030: secret material not supplied by source record; deployment must provide material before service readiness is claimed";
+        diagnostic = "FS-840: secret material not supplied by source record; deployment must provide material before service readiness is claimed";
         gampIds = [
-          "FS-840-HDS-010-SDS-010-SMS-030"
+          "FS-840"
         ];
       }
     else
       null;
 
-  # Validate authorizedConsumer is present and non-empty per FS-840-HDS-010-SDS-010-SMS-010 SN3
+  # Validate authorizedConsumer is present and non-empty per FS-840 SN3
   authorizedConsumerDiagnosticForRecord = record:
     let
       consumer = record.deliveryScope.consumer or { };
@@ -292,15 +292,15 @@ let
         consumer = consumer;
         scope = record.deliveryScope;
         diagnosticName = "runtime-missing-authorized-consumer";
-        diagnostic = "FS-840-HDS-010-SDS-010-SMS-010 SN3: authorizedConsumer is missing, null, or has empty required fields (kind, node, name)";
+        diagnostic = "FS-840 SN3: authorizedConsumer is missing, null, or has empty required fields (kind, node, name)";
         gampIds = [
-          "FS-840-HDS-010-SDS-010-SMS-010"
+          "FS-840"
         ];
       }
     else
       null;
 
-  # Validate delivery tenant is within authorizedScope per FS-840-HDS-010-SDS-010-SMS-030 SN2
+  # Validate delivery tenant is within authorizedScope per FS-840 SN2
   # Reject when a delivery record includes a secret for a tenant not in the authorized scope
   overBroadDeliveryDiagnosticForRecord = record:
     let
@@ -313,9 +313,9 @@ let
         tenant = deliveryTenant;
         authorizedScope = authScope;
         diagnosticName = "runtime-over-broad-secret-delivery";
-        diagnostic = "FS-840-HDS-010-SDS-010-SMS-030 SN2: secret delivery includes tenant '${deliveryTenant}' not in authorizedScope ${builtins.toJSON authScope}";
+        diagnostic = "FS-840 SN2: secret delivery includes tenant '${deliveryTenant}' not in authorizedScope ${builtins.toJSON authScope}";
         gampIds = [
-          "FS-840-HDS-010-SDS-010-SMS-030"
+          "FS-840"
         ];
       }
     else
@@ -384,17 +384,17 @@ let
         consumerName = consumerName;
         protectedValueIdentity = protectedValueIdentity;
         authorizedConsumerScope = authorizedConsumerScope;
-        diagnostic = "FS-050-HDS-010-SDS-010-SMS-010 SN1: protected inventory value '${protectedValueIdentity}' requested by unauthorized consumer '${consumerName}'; authorized consumer scope is ${
+        diagnostic = "FS-050 SN1: protected inventory value '${protectedValueIdentity}' requested by unauthorized consumer '${consumerName}'; authorized consumer scope is ${
           builtins.toJSON authorizedConsumerScope
         }";
         gampIds = [
-          "FS-050-HDS-010-SDS-010-SMS-010"
+          "FS-050"
         ];
       }
     else
       null;
 
-  # Scan a delivery record for plaintext secret content (FS-840-HDS-010-SDS-010-SMS-020 SN2)
+  # Scan a delivery record for plaintext secret content (FS-840 SN2)
   # Rejects when a delivery record's underlying source contains plaintext
   # secret values (e.g., privateKey, psk, password) instead of only
   # secret references (paths). Delivery records shall only carry
@@ -424,7 +424,7 @@ let
           "unspecified";
       fs050Prefix =
         if plaintextMaterialFlag then
-          "FS-050-HDS-010-SDS-010-SMS-010 SN2: protected inventory source '${record.sourceId}' sets plaintextMaterial=true for target inventory surface '${targetInventorySurface}'. "
+          "FS-050 SN2: protected inventory source '${record.sourceId}' sets plaintextMaterial=true for target inventory surface '${targetInventorySurface}'. "
         else
           "";
     in
@@ -437,15 +437,15 @@ let
         credentialClass = sourceClass;
         plaintextFields = foundFields;
         targetInventorySurface = targetInventorySurface;
-        diagnostic = "${fs050Prefix}FS-840-HDS-010-SDS-010-SMS-020 SN2: delivery record '${
+        diagnostic = "${fs050Prefix}FS-840 SN2: delivery record '${
           record.deliveryId
         }' contains plaintext secret content field(s) ${
           builtins.concatStringsSep ", " foundFields
         } in credential class '${sourceClass}'; delivery records shall only contain secret references (paths), not plaintext values";
         gampIds = [
-          "FS-840-HDS-010-SDS-010-SMS-020"
+          "FS-840"
         ] ++ lib.optionals plaintextMaterialFlag [
-          "FS-050-HDS-010-SDS-010-SMS-010"
+          "FS-050"
         ];
       }
     else
@@ -454,7 +454,7 @@ let
   readinessDiagnostics =
     builtins.filter (d: d != null) (builtins.map readinessDiagnosticForRecord deliveryRecords);
 
-  # Validate consumerRole matches host's modeled role per FS-840-HDS-010-SDS-010-SMS-010 SN2
+  # Validate consumerRole matches host's modeled role per FS-840 SN2
   consumerRoleMismatchDiagnosticForRecord = record:
     let
       consumer = record.deliveryScope.consumer or { };
@@ -479,9 +479,9 @@ let
         consumerRole = consumerRole;
         hostRole = hostRole;
         diagnosticName = "runtime-consumer-role-mismatch";
-        diagnostic = "FS-840-HDS-010-SDS-010-SMS-010 SN2: consumerRole is empty string for host '${hostName}' (expected role '${hostRole}')";
+        diagnostic = "FS-840 SN2: consumerRole is empty string for host '${hostName}' (expected role '${hostRole}')";
         gampIds = [
-          "FS-840-HDS-010-SDS-010-SMS-010"
+          "FS-840"
         ];
       }
     else if consumerRole != null && hostRole != null && consumerRole != hostRole then
@@ -493,9 +493,9 @@ let
         consumerRole = consumerRole;
         hostRole = hostRole;
         diagnosticName = "runtime-consumer-role-mismatch";
-        diagnostic = "FS-840-HDS-010-SDS-010-SMS-010 SN2: consumerRole '${consumerRole}' does not match host '${hostName}' expected role '${hostRole}'";
+        diagnostic = "FS-840 SN2: consumerRole '${consumerRole}' does not match host '${hostName}' expected role '${hostRole}'";
         gampIds = [
-          "FS-840-HDS-010-SDS-010-SMS-010"
+          "FS-840"
         ];
       }
     else
@@ -595,18 +595,18 @@ in
   secretSources = validatedSources;
   sourceBindings = sourceBindings;
 
-  # Scoped delivery records per FS-840-HDS-010-SDS-010-SMS-010
+  # Scoped delivery records per FS-840
   secretDeliveryRecords = deliveryRecords;
 
-  # Readiness state per FS-840-HDS-010-SDS-010-SMS-030
+  # Readiness state per FS-840
   secretReadiness = {
     inherit readinessDiagnostics;
     allMaterialReady = readinessDiagnostics == [ ];
   };
 
-  # Authorized consumer validation per FS-840-HDS-010-SDS-010-SMS-010 SN3
-  # Consumer role mismatch per FS-840-HDS-010-SDS-010-SMS-010 SN2
-  # Over-broad delivery guard per FS-840-HDS-010-SDS-010-SMS-030 SN2
+  # Authorized consumer validation per FS-840 SN3
+  # Consumer role mismatch per FS-840 SN2
+  # Over-broad delivery guard per FS-840 SN2
   secretAuthorization = {
     inherit authorizedConsumerDiagnostics consumerRoleMismatchDiagnostics overBroadDeliveryDiagnostics protectedConsumerScopeDiagnostics;
     allAuthorized =
@@ -616,7 +616,7 @@ in
       && protectedConsumerScopeDiagnostics == [ ];
   };
 
-  # Plaintext secret in delivery guard per FS-840-HDS-010-SDS-010-SMS-020 SN2
+  # Plaintext secret in delivery guard per FS-840 SN2
   # Rejects delivery records whose underlying sources contain plaintext
   # secret values (privateKey, psk, password, etc.) instead of only
   # secret references (paths).
@@ -625,7 +625,7 @@ in
     allPlaintextFree = plaintextSecretDiagnostics == [ ];
   };
 
-  # Policy boundary validation per FS-820-HDS-010-SDS-010-SMS-030
+  # Policy boundary validation per FS-820
   # SN1: policy-field classification (POLICY_BEARING_SOURCE_BINDING)
   # SN2: trust-boundary classification (TRUST_BOUNDARY_SOURCE_BINDING)
   secretPolicyBoundary = {

@@ -56,12 +56,12 @@ let
       # on the overlay-dns-lane-policy fixture: `c-router-core` owns only `wan`,
       # yet the relation reached the gateway through an `east-west` lane owned by
       # `c-router-nebula-core`. One relation then fanned into sibling lanes with
-      # the same destination and competing next hops -- the FS-540-HDS-010-SDS-010
+      # the same destination and competing next hops -- the FS-540
       # failure condition "one requester table receives equal-prefix DNS routes
       # through competing access-lane next hops", and the FS-370 no-sibling-lane
       # rule.
       #
-      # FS-310-HDS-010-SDS-010-SMS-120: the owning scope is a modeled node identity, not a
+      # FS-310: the owning scope is a modeled node identity, not a
       # substring of a rendered link name. Resolve it through the external
       # bindings whose runtime binding lands on that node, then keep the
       # core-owned lanes that carry those uplinks.
@@ -212,7 +212,7 @@ let
             matches = relationMatches relation;
             from = attrsOrEmpty (relation.from or null);
             to = attrsOrEmpty (relation.to or null);
-            # FS-270-HDS-010-SDS-010-SMS-040: this accept is authorized by an
+            # FS-270: this accept is authorized by an
             # explicitly modeled intent relation, not by interface fanout or
             # provenance labels.
             transportAuthority = {

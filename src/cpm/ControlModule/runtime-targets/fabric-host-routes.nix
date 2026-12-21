@@ -1,4 +1,4 @@
-# FS-540-HDS-010-SDS-010-SMS-045 D4: the modeled internal return path.
+# FS-540 D4: the modeled internal return path.
 #
 # The fabric allocates two pools per site (declared in the intent, not inferred
 # here):

@@ -212,7 +212,7 @@ let
       inherit tenantPrefixOwners runtimeTargets;
     };
 
-  pppoePairingFallbackRowId = "FS-800-HDS-010-SDS-020-SMS-030";
+  pppoePairingFallbackRowId = "FS-800";
 
   validatePPPoEContracts =
     let

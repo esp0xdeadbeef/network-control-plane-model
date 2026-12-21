@@ -55,7 +55,7 @@ let
         else
           { };
       # The device the provider daemon creates on this node, recorded next to the
-      # node's overlay address (FS-460-HDS-010-SDS-010-SMS-010: "the
+      # node's overlay address (FS-460: "the
       # container/interface this overlay node runs in"). It was read from
       # `overlay.runtimeNodes`, a ledger this construction never populates, so an
       # explicitly modelled overlay silently fell back to the LOGICAL name and the

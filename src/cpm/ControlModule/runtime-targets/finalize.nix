@@ -23,7 +23,7 @@ let
   addStateContracts = import ./state-contracts.nix {
     inherit common;
   };
-  # FS-310-HDS-020-SDS-010-SMS-060: the facts that decide a route's lane
+  # FS-310: the facts that decide a route's lane
   # occurrence -- `policyRoutingSources` and `networkBehavior` -- must come from
   # the model, not from a renderer's reading of interface topology. Published on
   # every target here, so no target can render without them.

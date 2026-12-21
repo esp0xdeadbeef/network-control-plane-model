@@ -2,7 +2,7 @@
 #
 # WHY
 # ---
-# FS-310-HDS-040-SDS-010-SMS-101: "CanonicalRoutes carried destinations and
+# FS-310: "CanonicalRoutes carried destinations and
 # tables; nothing carried the ordered rule set that selects a table." Every
 # renderer therefore built the rule set itself, and those lines decided *which
 # policy exists*: a tenant scope before its lanes, a suppress-main before its
@@ -13,7 +13,7 @@
 # (any interface publishes an allocation table or a lane table) and whose bundle
 # publishes no plan fails closed with
 #
-#   FS-310-HDS-040-SDS-010-SMS-101: the bundle publishes no 'canonicalPolicyRules'
+#   FS-310: the bundle publishes no 'canonicalPolicyRules'
 #   for target '<t>', which carries policy scope
 #
 # This file is the producer half: the plan is a projection of facts the CPM
@@ -42,7 +42,7 @@
 #             `[RoutingPolicyRule] IncomingInterface=` with the name it realized
 #   from      the source scope the rule selects on: a prefix, or the path of a
 #             runtime-published delegation (the address does not exist yet)
-#   to        the lane destination a return-path rule selects on (FS-370-HDS-010-
+#   to        the lane destination a return-path rule selects on (FS-370-
 #             SDS-010-SMS-101): the lane's own modelled source prefix. Absent on
 #             a forward-path rule, exactly as `from` is absent on a return rule
 #   family    4/6 when the model stated one; absent means both
@@ -56,7 +56,7 @@
 #   policyRoutingSources         which interfaces feed that table
 #                                (runtime-targets/policy-routing-facts.nix)
 #   policyRoutingSourcePrefixes  the source prefixes each ingress selects
-#                                (FS-380-HDS-020-SDS-010-SMS-050)
+#                                (FS-380)
 #   renderedIfName               the name the target realizes
 #
 # The emitted rule families are the ones the renderer used to build, in the
@@ -251,7 +251,7 @@ let
 
   # THE DESTINATION-SCOPED RETURN-PATH RULES.
   #
-  # FS-370-HDS-010-SDS-010-SMS-101 requires the policy node to install
+  # FS-370 requires the policy node to install
   # `to <lane-prefix> iif <upstream-face>` and the downstream-selector to
   # install `to <access-subnet> iif <policy-face>`. The source-scoped rules
   # above select a lane for traffic *from* a scope; they do not select one for
@@ -323,7 +323,7 @@ let
 
   # A DELEGATED PUBLIC-EGRESS DEFAULT IS SCOPED TO ITS DELEGATED ACCESS.
   #
-  # FS-460-HDS-010-SDS-010-SMS-050: the delegated default's lane binds the
+  # FS-460: the delegated default's lane binds the
   # delegated access scope (its access identity) to the selected overlay (its
   # uplink identity). The policy plan therefore has to select the delegated
   # access's prefixes into the table that carries that default. The prefixes are
@@ -488,7 +488,7 @@ let
             )
           ) ingressNames;
 
-      # FS-315-HDS-010-SDS-010-SMS-040: a locally originated packet (an ICMP
+      # FS-315: a locally originated packet (an ICMP
       # time-exceeded/unreachable or a path-MTU error) carries no ingress
       # selector, so the ingress-scoped return rules cannot select its lane.
       # Emit the same modeled destination-to-lane relation without `iif`, at a
@@ -694,7 +694,7 @@ let
 
   # RELATION-SCOPED SELECTORS ARE PART OF THE PLAN.
   #
-  # FS-270-HDS-010-SDS-010-SMS-020 requires a relation's forward and return
+  # FS-270 requires a relation's forward and return
   # selector to select the same policy-state owner before a directly connected
   # or less-specific route can shortcut it. The control plane already publishes
   # that selector on the target as `routeSelectionRules`; this is where it joins

@@ -1,4 +1,4 @@
-# FS-460 / FS-540-HDS-010-SDS-010-SMS-020: overlay DNS ingress transit.
+# FS-460 / FS-540: overlay DNS ingress transit.
 #
 # When a modeled DNS relation enters the site from an overlay ("external" whose
 # name is the overlay), the overlay termination node must route the provider

@@ -9,13 +9,13 @@ let
   inherit (helpers) requireAttrs requireList requireString;
   inherit (advertisementHelpers) failInventory isNonEmptyString;
 
-  classifierId = "FS-720-HDS-010-SDS-030-SMS-010";
+  classifierId = "FS-720";
   protectedReservationSetSchema = "gamp-protected-reservation-set-v1";
 
   requireInt = path: value:
     if builtins.isInt value then value else failInventory path "must be an integer";
 
-  # FS-340-HDS-010-SDS-010-SMS-010: IPv4 decimal offset parsing.
+  # FS-340: IPv4 decimal offset parsing.
   # Accepts integers (Nix-native) and decimal strings; rejects hex-prefixed
   # strings and other non-conforming syntax per the SMS seeded negative.
   requireDecimalOffset = path: value:
@@ -487,7 +487,7 @@ let
             true
           else
             failInventory "${sourcePath}.sourceFile" "diagnostic.runtime-reservation-source-file-missing: protected reservation set requires an opaque runtime sourceFile reference";
-        # FS-970-HDS-010-SDS-020-SMS-040: public assignment fields
+        # FS-970: public assignment fields
         # (served scope, address family, host offset or explicit address,
         # optional hostname) compose with a protected-source fragment by the
         # stable endpoint handle as a field-wise union. A served scope may

@@ -290,7 +290,7 @@ rec {
     in
     "selector-handoff-${direction}--${access}--${fromScope.relationPurpose}-to-${toScope.relationPurpose}--${uplinkPart}";
 
-  # FS-270-HDS-010-SDS-010-SMS-040: selector-handoff provenance fields
+  # FS-270: selector-handoff provenance fields
   # (relationId, comment, topology scopes, non-bypass labels) prove origin but
   # never authorize a packet accept. Every selector rule built through this
   # audit carries a transportAuthority record DISTINCT from that provenance:
@@ -460,7 +460,7 @@ rec {
 
   selectorPairAudit = selectorPairAuditWith { };
 
-  # FS-270-HDS-010-SDS-010-SMS-040: the reverse leg of a selector handoff is
+  # FS-270: the reverse leg of a selector handoff is
   # stateful established,related return traffic. A reverse-direction new-flow
   # accept is never synthesized from the forward interface pair; it requires
   # a separately modeled reverse relation with its own enforceable authority.

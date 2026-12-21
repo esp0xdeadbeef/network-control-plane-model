@@ -96,9 +96,9 @@ let
   # service /32 via the ingress peer beat the fabric /31 naming the real next hop
   # and reflected the query back out the interface it arrived on.
   #
-  # FS-540-HDS-010 `Each requester-to-resolver relation` requires the service
+  # FS-540 `Each requester-to-resolver relation` requires the service
   # route to ride the lane that owns its next hop and not to be expanded into
-  # equal-prefix routes per attachment; FS-540-HDS-010-SDS-010-SMS-020 lists "one
+  # equal-prefix routes per attachment; FS-540 lists "one
   # requester table receives equal-prefix DNS routes through competing access-lane
   # next hops" as a failure condition. Deferring to the covering modelled prefix
   # keeps exactly one route meaning per destination.
@@ -118,7 +118,7 @@ let
       # A host route is not a covering prefix: it cannot justify suppressing
       # itself, nor another host route for the same address.
       isCoveringPrefix = prefixLen != null && prefixLen < fullLen;
-      # FS-310-HDS-010-SDS-010-SMS-120: the address family of a CIDR is structural (a
+      # FS-310: the address family of a CIDR is structural (a
       # colon-bearing base is IPv6, an dotted-quad base is IPv4), never a name.
       # Test it on the base and require the *whole* base to be an address: a
       # bare "does this string contain a colon" test would accept any string
@@ -206,7 +206,7 @@ let
       # main-table route: it exists to put the endpoint in the requester's table,
       # where the covering modelled prefix is not present. Suppressing it because
       # main already has a covering prefix removes the only route that table can
-      # use (FS-540-HDS-010-SDS-010-SMS-040 D3).
+      # use (FS-540 D3).
       skipCovered =
         builtins.isAttrs ifaceArg && (ifaceArg.skipCovered or false);
       viaField = if family == 4 then "via4" else "via6";

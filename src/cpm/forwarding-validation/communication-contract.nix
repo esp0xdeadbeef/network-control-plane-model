@@ -81,7 +81,7 @@ in
               builtins.isAttrs publicIngressAuthority && publicIngressAuthority ? returnBehavior;
             nested = if nestedPresent then publicIngressAuthority.returnBehavior else null;
             validReturnBehavior = value: isNonEmptyString value;
-            # FS-180-HDS-010-SDS-010-SMS-010 module failure condition: "Required
+            # FS-180 module failure condition: "Required
             # tuple field is absent." A relation that names no action at all is
             # an incomplete tuple, not an explicit deny, so it is not exempt
             # from this check. Only an action the verdict mapping *explicitly*
@@ -89,7 +89,7 @@ in
             # allow-tuple question at all -- and the verdict mapping still
             # drops it, so skipping it here grants nothing.
             explicitlyDeclared = builtins.isAttrs relation && relation ? action;
-            # FS-180-HDS-010-SDS-010-SMS-040 Negative case 3: recognized
+            # FS-180 Negative case 3: recognized
             # return-behavior vocabulary. Unrecognized values (e.g.
             # "asymmetric", "hairpin", "unknown") are rejected with a
             # diagnostic naming the value and relation ID instead of being
@@ -99,7 +99,7 @@ in
             fail = message:
               failForwarding relationPath "allow relation '${relationId}' ${message}";
             failUnrecognized = position: value:
-              failForwarding relationPath "FS-180-HDS-010-SDS-010-SMS-040: allow relation '${relationId}' has an unrecognized ${position} returnBehavior '${value}'; recognized values: ${builtins.concatStringsSep ", " recognizedReturnBehaviors}";
+              failForwarding relationPath "FS-180: allow relation '${relationId}' has an unrecognized ${position} returnBehavior '${value}'; recognized values: ${builtins.concatStringsSep ", " recognizedReturnBehaviors}";
           in
           if explicitlyDeclared && !(verdicts.relationPermits relation) then
             true
@@ -117,7 +117,7 @@ in
             true
           else
             fail "is missing required returnBehavior";
-        # FS-230-HDS-010-SDS-010-SMS-020: consume and preserve the explicit
+        # FS-230: consume and preserve the explicit
         # public-ingress translation decision. translationMode = "none" is an
         # explicit no-translation decision that must survive validation
         # unchanged; a translation-capable mode must bind an explicit
@@ -137,7 +137,7 @@ in
             recognizedTranslationModes = [ "none" "napt" "nat" "nat66" "provider-port-forward" ];
             recognizedSourcePreservations = [ "preserve-source" "provider-napt" "rewritten" ];
             failT = message:
-              failForwarding relationPath "FS-230-HDS-010-SDS-010-SMS-020: allow relation '${relationId}' ${message}";
+              failForwarding relationPath "FS-230: allow relation '${relationId}' ${message}";
           in
           if !(verdicts.relationPermits relation) then
             true
@@ -161,9 +161,9 @@ in
           (idx:
             let relation = attrsOrEmpty (builtins.elemAt allowedRelations idx);
             in
-            # FS-180-HDS-010-SDS-010-SMS-010: an incomplete or conflicting
+            # FS-180: an incomplete or conflicting
             # allow tuple must fail before policy evaluation.
-            # FS-230-HDS-010-SDS-010-SMS-020: an invalid/ambiguous public-ingress
+            # FS-230: an invalid/ambiguous public-ingress
             # translation decision must also fail before policy evaluation.
             builtins.seq
               (validateReturnBehavior idx relation)

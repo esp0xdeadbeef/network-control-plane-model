@@ -101,7 +101,7 @@ let
     let
       # When the site models no relation authority, the explicit tenant and
       # ownership prefixes are the source authority
-      # (FS-380-HDS-020-SDS-010-SMS-100: compute the set from explicit semantic authority). When
+      # (FS-380: compute the set from explicit semantic authority). When
       # relations exist, only tenants with modeled internet egress are sources.
       tenantIsSource = name: internetTenantNames == [ ] || builtins.elem name internetTenantNames;
     in
@@ -133,7 +133,7 @@ let
   # An uplink with no nat44 selection is emitted as an empty attribute set, not
   # as a missing key. Counting that empty record as a selection would enable
   # NAT44 (and default its mode) for every egress site, which is exactly the
-  # defaulting FS-420-HDS-010-SDS-010-SMS-040 forbids.
+  # defaulting FS-420 forbids.
   nat44SelectedIntents = builtins.filter (intent: intent != { }) (
     map (uplink: attrsOrEmpty (nat44ByUplink.${uplink} or null)) selectedUplinks
   );
@@ -196,7 +196,7 @@ let
   # masquerading when they source traffic through a NAT-eligible core. Tenant
   # subnets are carried by the explicit egressIntent.nat44 source prefixes
   # (surface-bound by the forwarding model), never re-derived here.
-  # FS-380-HDS-020-SDS-010-SMS-100: the complete NAT-eligible source-prefix set
+  # FS-380: the complete NAT-eligible source-prefix set
   # is computed from explicit semantic authority AND structurally classified
   # fabric interfaces. Eligible fabric interfaces are the p2p transit surfaces
   # and the tenant-facing surfaces; WAN, overlay, provider-session, host-only,

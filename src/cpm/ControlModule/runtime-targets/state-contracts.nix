@@ -20,7 +20,7 @@ let
   recordPolicyFor = statePolicy:
     attrsOrEmpty (statePolicy.operationalRecords or null);
 
-  # FS-880-HDS-010-SDS-010-SMS-040 requires a lease-derived record to be keyed by
+  # FS-880 requires a lease-derived record to be keyed by
   # "lease identity, source family, namespace, owner, and requester scope".
   #
   # The lists named the namespace-side facts and stopped there, so the emitted
@@ -42,7 +42,7 @@ let
     "revocation"
   ];
 
-# FS-880-HDS-010-SDS-010-SMS-040: the keying tuple is one stable lease identity
+# FS-880: the keying tuple is one stable lease identity
 # plus the address family the lease was derived from, then the namespace, owner
 # and requester scope that decide which records the lease may touch.
   leaseKeyingFields = [

@@ -45,7 +45,7 @@ let
     else
       advertisement // {
         pathMtuDiagnostic = {
-          traceId = "FS-800-HDS-030-SDS-020-SMS-040";
+          traceId = "FS-800";
           code = if sourceCount == 0 then "ACCESS_RA_PATH_MTU_MISSING" else "ACCESS_RA_PATH_MTU_AMBIGUOUS";
           sourceLayer = "inventory";
           message =

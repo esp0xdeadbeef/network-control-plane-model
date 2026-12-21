@@ -142,7 +142,7 @@ let
         if expectedAccess == ifaceAccess && expectedAccess == actualAccess then
           [ ]
         else if expectedAccess != ifaceAccess then
-          # FS-370-HDS-010-SDS-010-SMS-101: the returned prefix's owning lane
+          # FS-370: the returned prefix's owning lane
           # must be the lane of the interface carrying this return route. When
           # they disagree the route sends return traffic back through an
           # interface that does not serve the destination prefix's lane, which
@@ -294,4 +294,4 @@ in
 if diagnostics == [ ] then
   true
 else
-  throw "FS-370-HDS-010-SDS-010-SMS-101: policy/DS per-lane return-path validation failed: ${builtins.toJSON diagnostics}"
+  throw "FS-370: policy/DS per-lane return-path validation failed: ${builtins.toJSON diagnostics}"

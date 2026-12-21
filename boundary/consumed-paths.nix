@@ -1,19 +1,19 @@
 # THE CONSUMED-PATH DECLARATION FOR network-control-plane-model.
 #
-# FS-172-HDS-020-SDS-010-SMS-010: "every canonical JSON pointer a repository reads
+# FS-172: "every canonical JSON pointer a repository reads
 # is declared, and every declared pointer is actually read". The audit is
-# `tests/FS-172-HDS-020-SDS-010-SMS-010-boundary-manifest.sh`; it fails while this
+# `tests/FS-172.sh`; it fails while this
 # list is empty.
 #
 # AUTHOR IT FROM THE FS ROWS THIS REPOSITORY IMPLEMENTS, NOT FROM WHAT THE CODE
 # READS. A declaration copied out of the source is a description of the current
 # implementation, which is exactly what the audit is supposed to constrain; adding
 # a path to silence the audit is a lie about the boundary
-# (FS-172-HDS-020-SDS-010-SMS-010 §Module Responsibilities).
+# (FS-172 §Module Responsibilities).
 #
 # Entries are EXACT dotted pointers with the FS row that grants each one, e.g.
 #
-#   { pointer = "canonicalInterfaces.identity.name"; fs = "FS-310-HDS-040-SDS-010-SMS-100"; }
+#   { pointer = "canonicalInterfaces.identity.name"; fs = "FS-310"; }
 #
 # A wildcard, a bracket, a prefix or a bare section name is not a declaration and
 # fails as BOUNDARY_NOT_EXACT.
@@ -99,14 +99,14 @@
     why = "the same modeled overlay transport set; the WireGuard provider's records ride it, under its own provider key.";
   }
 
-  # FS-315-HDS-010-SDS-010-SMS-020 Policy-Table Lane Cardinality: the runtime
+  # FS-315 Policy-Table Lane Cardinality: the runtime
   # target record carries the per-target context table, lane occurrence and the
   # modeled target-originated selection. The runtime-model validator reads the
   # emitted record back to check that shape; the selection is never re-derived
   # from an environment default.
   {
     pointer = "site.runtimeTargets";
-    fs = "FS-315-HDS-010-SDS-010-SMS-020";
+    fs = "FS-315";
     why = "the emitted per-target record with its interfaces, context tables and target-originated selection; read back by the runtime-model validator, not used as input meaning.";
   }
 

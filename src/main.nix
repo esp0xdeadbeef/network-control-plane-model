@@ -34,11 +34,11 @@ let
   canonicalSites = import ./cpm/canonical-sites.nix { inherit lib; } cpm;
   canonicalRuntimeTargets = import ./cpm/canonical-runtime-targets.nix { inherit lib; } cpm;
   canonicalForwarding = import ./cpm/canonical-forwarding.nix { inherit lib; } cpm;
-  # FS-310-HDS-040-SDS-010-SMS-101: the ordered policy rule plan. Published here
+  # FS-310: the ordered policy rule plan. Published here
   # because the renderer no longer constructs it and fails closed when a target
   # carries policy scope and the bundle publishes none.
   canonicalPolicyRules = import ./cpm/canonical-policy-rules.nix { inherit lib; } cpm;
-  # FS-310-HDS-010-SDS-010-SMS-110: the firewall rule set, in the model vocabulary.
+  # FS-310: the firewall rule set, in the model vocabulary.
   canonicalFirewallRules = import ./cpm/canonical-firewall-rules.nix { inherit lib; } cpm;
 
   deploymentHosts = if inventory ? deployment && inventory.deployment ? hosts then inventory.deployment.hosts else { };

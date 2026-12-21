@@ -18,13 +18,13 @@ let
     if (taxonomy.virtualAdapter or false) != true then
       taxonomy
     else if !isNonEmptyString adapterClass then
-      failInventory "${ifacePath}.adapterClass" "FS-267-HDS-010-SDS-010-SMS-010: virtual adapter taxonomy requires adapterClass"
+      failInventory "${ifacePath}.adapterClass" "FS-267: virtual adapter taxonomy requires adapterClass"
     else if !isNonEmptyString owningRole then
-      failInventory "${ifacePath}.owningRole" "FS-267-HDS-010-SDS-010-SMS-010: virtual adapter taxonomy requires owningRole"
+      failInventory "${ifacePath}.owningRole" "FS-267: virtual adapter taxonomy requires owningRole"
     else if hostFacing != false then
-      failInventory "${ifacePath}.hostFacing" "FS-267-HDS-010-SDS-010-SMS-010: virtual adapter taxonomy requires hostFacing=false"
+      failInventory "${ifacePath}.hostFacing" "FS-267: virtual adapter taxonomy requires hostFacing=false"
     else if !isNonEmptyString exclusionReason then
-      failInventory "${ifacePath}.exclusionReason" "FS-267-HDS-010-SDS-010-SMS-010: virtual adapter taxonomy requires exclusionReason"
+      failInventory "${ifacePath}.exclusionReason" "FS-267: virtual adapter taxonomy requires exclusionReason"
     else
       taxonomy;
 
@@ -96,14 +96,14 @@ let
         enforcement = "fail-closed";
         unscopedSourceAccepted = false;
         interfaceTupleOnlyAuthority = false;
-        diagnostic = "FS-305-HDS-010-SDS-010-SMS-010: virtual adapter traffic must retain structured source authority before renderer handoff";
+        diagnostic = "FS-305: virtual adapter traffic must retain structured source authority before renderer handoff";
       }
       // decisionExtra;
       spoofing = {
         rejection = "fail-closed";
         spoofedSourceAccepted = false;
         interfaceTupleOnlyBypass = false;
-        diagnostic = "FS-305-HDS-010-SDS-010-SMS-010: spoofed or interface-only virtual-adapter source authority is rejected";
+        diagnostic = "FS-305: spoofed or interface-only virtual-adapter source authority is rejected";
       };
       provenance = {
         route = {
@@ -553,7 +553,7 @@ let
         serviceFacing = sourceKind == "pppoe-handoff";
         providerSession = sourceKind == "pppoe-session";
       };
-      # DHCP authority declaration per FS-380-HDS-010-SDS-010-SMS-110.
+      # DHCP authority declaration per FS-380.
       # CPM must declare whether DHCP is permitted on each interface.
       # Defaults to false — DHCP must be opt-in from model intent.
       # Renderers consume these fields instead of hardcoding DHCPServer=true.
@@ -569,7 +569,7 @@ let
         };
       };
 
-      # DNS resolver configuration per interface — FS-540-HDS-010-SDS-010-SMS-020.
+      # DNS resolver configuration per interface — FS-540.
       # Interface taxonomy is not DNS policy authority. The named DNS binding
       # control module replaces this fail-closed value only for requester
       # interfaces selected by an explicit DNS relation and binding.
@@ -583,7 +583,7 @@ let
     virtualRequired { inherit ifacePath taxonomy; }
     // {
       explicit = explicitRole;
-      # FS-310-HDS-010-SDS-010-SMS-120: the per-interface role facts, under the
+      # FS-310: the per-interface role facts, under the
       # name the consumer contract uses.
       #
       # The record existed only as `explicit.explicitWan`/`explicitTransit`/...,

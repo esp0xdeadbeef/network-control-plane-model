@@ -143,7 +143,7 @@ let
       durabilityClass = durabilityClassFor "statePolicy.operationalRecords" recordPolicy required hasPath;
       stateLossHandling = stateLossHandlingFor "statePolicy.operationalRecords" recordPolicy durabilityClass;
       fieldExtensions = listOrEmpty (attrs.fields or null);
-      # FS-880-HDS-010-SDS-010-SMS-040: a lease-derived record is keyed by a set of
+      # FS-880: a lease-derived record is keyed by a set of
       # facts, not merely decorated with them. A contract that lists a keying field
       # without requiring it still validates a record that omits its own key, which
       # is the shape an unchanged renewal takes when it appends instead of

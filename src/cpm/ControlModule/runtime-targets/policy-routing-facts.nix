@@ -1,6 +1,6 @@
 { lib }:
 
-# FS-310-HDS-020-SDS-010-SMS-060 -- rendered policy route placement / lane
+# FS-310 -- rendered policy route placement / lane
 # occurrence.
 #
 # THE GAP THIS CLOSES
@@ -27,7 +27,7 @@
 # the row forbids, so the renderer now *fails closed* when a target carries
 # neither: measured, rendering `s-router-access-admin` throws
 #
-#   FS-310-HDS-020-SDS-010-SMS-060: the model supplies no 'policyRoutingSources'
+#   FS-310: the model supplies no 'policyRoutingSources'
 #   for runtime target 'esp0xdeadbeef::site-a::esp0xdeadbeef-site-a-s-router-access-adm'
 #
 # and the same for `networkBehavior`. A fail-closed throw is the correct renderer
@@ -237,7 +237,7 @@ let
   # already installs for that access (`intent.accessNode`). The match is by the
   # modelled access name on both sides, never by an interface name.
   #
-  #   FS-380-HDS-020-SDS-010-SMS-050: downstream-selector traffic entering from
+  #   FS-380: downstream-selector traffic entering from
   #   client-edge on p0 must select the same table that contains the p1 internet
   #   default route -- and the rule it is checked against carries
   #   `From = 10.1.124.0/24`, the access prefix the model already routes.
@@ -321,11 +321,11 @@ let
       # THE FORWARDING RULE'S OWN SOURCE SCOPE IS A MODEL FACT.
       #
       # A forwarding rule already publishes the source prefixes it admits
-      # (`sourcePrefixes`, FS-380-HDS-020-SDS-010-SMS-050) and the interfaces it
+      # (`sourcePrefixes`, FS-380) and the interfaces it
       # admits them between. When that ingress carries a policy table, the plan
       # must select that table for those sources; otherwise the permitted path
       # has a table and a route but no rule that reaches either. The renderer
-      # cannot add the rule (FS-310-HDS-040-SDS-010-SMS-101), so publish it here
+      # cannot add the rule (FS-310), so publish it here
       # from the rule the model owns.
       forwardingRules =
         if builtins.isList (target.forwardingIntent.rules or null) then target.forwardingIntent.rules else [ ];
@@ -362,7 +362,7 @@ let
       # names the access node; that is the selector-facing view. On the access
       # node itself the tenant prefix is a connected network it owns, so its
       # ingress selects the tenant lane table with `From = <tenant prefix>`
-      # (FS-380-HDS-020-SDS-010-SMS-050). Read the modelled tenant network, not
+      # (FS-380). Read the modelled tenant network, not
       # the address text.
       tenantNetworkPrefixesFor =
         name:

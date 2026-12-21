@@ -182,7 +182,7 @@ let
                 matches = relationMatches relation;
                 from = attrsOrEmpty (relation.from or null);
                 to = attrsOrEmpty (relation.to or null);
-                # FS-270-HDS-010-SDS-010-SMS-040 / FS-310-HDS-040-SDS-010-SMS-170:
+                # FS-270 / FS-310:
                 # an unclassified (trafficType = any) interface-pair transport
                 # accept is admissible only with a complete dedicated-link
                 # isolation proof; a rule that preserves modeled matches is
@@ -211,7 +211,7 @@ let
           fromIfaces
       );
 
-  # FS-315-HDS-010-SDS-010-SMS-040: on the downstream-selector, a
+  # FS-315: on the downstream-selector, a
   # policy-routed lateral relation (source access -> policy -> destination
   # access) has two selector legs per direction. The source-access -> the
   # destination access's policy-egress lane leg carries the forward packet in,
@@ -293,7 +293,7 @@ let
                         matches = relationMatches relation;
                         from = attrsOrEmpty (relation.from or null);
                         to = attrsOrEmpty (relation.to or null);
-                        # FS-275-HDS-010-SDS-010-SMS-010 / FS-310-HDS-040-SDS-010-SMS-170:
+                        # FS-275 / FS-310:
                         # every selector edge, including the stateful reverse
                         # leg, must carry its own relation identity, traffic
                         # class and transport authority. This leg is a bounded

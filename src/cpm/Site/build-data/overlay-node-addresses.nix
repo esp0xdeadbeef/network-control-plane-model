@@ -27,7 +27,7 @@ let
     { addr4, addr6, nodeName }:
     {
       kind = "overlay-participant-address-realization";
-      rowId = "FS-350-HDS-010-SDS-010-SMS-050";
+      rowId = "FS-350";
       stage = "control-plane-model";
       source = "inventory-realization";
       node = nodeName;
@@ -107,7 +107,7 @@ let
                 inherit addr4 addr6;
                 addressSource = if hasStaticAddress then "inventory-realization" else "provider-runtime";
               }
-              # FS-460-HDS-010-SDS-010-SMS-010 / FS-310-HDS-010-SDS-010-SMS-110:
+              # FS-460 / FS-310:
               # node service/interface and groups are target-only facts the CPM
               # passes through from the per-node configuration (never invents).
               // (if builtins.isAttrs (nodeCfg.service or null) then { inherit (nodeCfg) service; } else { })

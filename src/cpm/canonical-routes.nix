@@ -107,14 +107,14 @@ let
                   gateway = route.${viaField} or null;
                   metric = route.metric or null;
                   kind = (route.intent or { }).kind or null;
-                  # FS-370-HDS-010-SDS-010-SMS-010 / FS-540: the preferred
+                  # FS-370 / FS-540: the preferred
                   # source the runtime-origin contract binds a default to. It is
                   # already stamped on the interface route by
                   # runtime-origin-egress.nix `applyToInterfaces`; publishing it
                   # here is what lets a renderer install the route without
                   # reading the model to find it.
                   preferredSource = route.preferredSource or null;
-                  # FS-380-HDS-020-SDS-010-SMS-120: a route's scope. The
+                  # FS-380: a route's scope. The
                   # renderer's contract distinguishes a link-scoped route from a
                   # universe-scoped one (test asserts `Scope = "link"` on a
                   # transit-ingress reply), and the interface route carries it.
@@ -126,7 +126,7 @@ let
                   #
                   # Two fields were found missing this way in two attempts --
                   # `preferredSource` (FS-370/FS-540 runtime-origin contract) and
-                  # `scope` (FS-380-HDS-020-SDS-010-SMS-120 link scope) -- each time by a renderer
+                  # `scope` (FS-380 link scope) -- each time by a renderer
                   # emitting from the canonical records and hitting a contract
                   # the projection could not satisfy. Hand-picking the fields a
                   # renderer might need guarantees a third; publishing the record
@@ -152,7 +152,7 @@ let
   #   twice, once as the plain route and once as the policy-only projection of
   #   it, and both are the same command. Keying on `policyOnly` published two
   #   entries for one authority, and every renderer then installed two
-  #   primitives for one route (FS-310-HDS-020-SDS-010-SMS-060: "exact
+  #   primitives for one route (FS-310: "exact
   #   duplicates become repeated target routes instead of one primitive").
   #
   #   `kind` and `sourceKind` are provenance. Two entries that differ only in

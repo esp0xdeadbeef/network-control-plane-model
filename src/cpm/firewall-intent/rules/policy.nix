@@ -235,7 +235,7 @@ let
           rawId = relationId relation;
         in
         if rawId == null then
-          throw "FS-310-HDS-010-SDS-010-SMS-030: relationRules rejected rule with null relationId. Source relation must carry non-null id or name. Source: ${builtins.toJSON relationRaw}"
+          throw "FS-310: relationRules rejected rule with null relationId. Source relation must carry non-null id or name. Source: ${builtins.toJSON relationRaw}"
         else rawId;
 
       buildDirectionRules =
@@ -295,7 +295,7 @@ let
                   // (if builtins.isAttrs (relation.intent or null) then { intent = relation.intent; } else { })
                   // (if isNonEmptyString (relation.comment or null) then { comment = relation.comment; } else { })
                   // (
-                    # FS-180-HDS-010-SDS-010-SMS-040: a symmetric return is
+                    # FS-180: a symmetric return is
                     # bounded stateful reply traffic, never independently
                     # initiated reverse new-flow authority. Mark the reverse
                     # rule with an established,related connection-state
@@ -329,7 +329,7 @@ let
             stateful = true;
           }
         else if (relation.returnBehavior or null) == "stateful-return" then
-          # FS-230-HDS-010-SDS-010-SMS-030 / FS-270-HDS-010-SDS-010-SMS-040:
+          # FS-230 / FS-270:
           # a public-ingress stateful return is bounded established,related
           # reply traffic, not a reverse tuple. Do not source-match it to the
           # target's static address: with translationMode=none the reply source
@@ -395,7 +395,7 @@ let
   duplicateIds = builtins.filter (g: (builtins.length idGroups."${g}") > 1) (builtins.attrNames idGroups);
 in
 if duplicateIds != [ ] then
-  throw "FS-310-HDS-010-SDS-010-SMS-030: duplicate relationId collision detected. Duplicate IDs: ${builtins.concatStringsSep ", " duplicateIds}. Each relation must have a unique id."
+  throw "FS-310: duplicate relationId collision detected. Duplicate IDs: ${builtins.concatStringsSep ", " duplicateIds}. Each relation must have a unique id."
 else
 builtins.concatLists (map relationRules (listOrEmpty relations))
 ++ builtins.concatLists (map sharedDiscoveryPolicyRules (listOrEmpty sharedServicePolicyAtoms))

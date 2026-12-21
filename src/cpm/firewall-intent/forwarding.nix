@@ -429,14 +429,14 @@ else if role == "core" then
     # { netName = <the relation from service>; owner = <lane> }, so a relation whose `to`
     # is external authorizes exactly its own network prefixes here.
     #
-    # THE RULE CARRIES ITS RELATION. FS-310-HDS-040-SDS-010-SMS-170 requires every
+    # THE RULE CARRIES ITS RELATION. FS-310 requires every
     # emitted rule to trace to a forwarding-model record, and an `intent.kind` label
     # is not that record. This rule used to say only `source =
     # communicationContract.relations`, so the origin scan had nothing to check it
     # against and (correctly) called it CPM-invented -- eight of them on
     # site-a-nixos-core-bgp-uplink-isp-b in the HAT fixture:
     #
-    #   FAIL FS-310-HDS-040-SDS-010-SMS-170: CPM-invented forwarding rule missing
+    #   FAIL FS-310: CPM-invented forwarding rule missing
     #   forwarding-model origin: ens82->ens81
     #
     # So each rule names the relations that authorize it (`relationIds`) and echoes
@@ -562,7 +562,7 @@ else if role == "core" then
     wanInterfaces = map (iface: iface.runtimeIfName) wanInterfaces;
     lanInterfaces = map (iface: iface.runtimeIfName) lanInterfaces;
     rules = coreRules.rules ++ tenantPublicEgressRules ++ bgpControlPlaneRules;
-    # FS-270-HDS-010-SDS-010-SMS-010: fail-closed core-transit admission
+    # FS-270: fail-closed core-transit admission
     # record — denied surfaces are reported, never silently forwarded.
     transitAdmission = coreRules.transitAdmission;
   }

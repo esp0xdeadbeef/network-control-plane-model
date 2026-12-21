@@ -17,7 +17,7 @@ let
     let values = endpoint.${family} or [ ];
     in
     if values == [ ] then
-      throw "FS-720-HDS-030-SDS-010-SMS-010: static endpoint ${endpointName} has no ${family} address"
+      throw "FS-720: static endpoint ${endpointName} has no ${family} address"
     else
       builtins.head values;
 
@@ -28,13 +28,13 @@ let
     if builtins.length parts >= 2 then
       lib.toInt (builtins.elemAt parts 1)
     else
-      throw "FS-720-HDS-030-SDS-010-SMS-010: static endpoint address ${cidr} has no prefix length";
+      throw "FS-720: static endpoint address ${cidr} has no prefix length";
 
   requireEndpointField = endpointName: endpoint: field:
     if builtins.hasAttr field endpoint then
       endpoint.${field}
     else
-      throw "FS-720-HDS-030-SDS-010-SMS-010: static endpoint ${endpointName} has no ${field}";
+      throw "FS-720: static endpoint ${endpointName} has no ${field}";
 
   endpointMode = endpointName: endpoint:
     let assignment = endpoint.assignment or null;
@@ -44,7 +44,7 @@ let
     else if assignment == "static" || assignment == "static-only" || assignment == "static-ipv4-or-ipv6-client" then
       "static"
     else
-      throw "FS-720-HDS-030-SDS-010-SMS-010: endpoint ${endpointName} has unsupported assignment ${if assignment == null then "missing" else toString assignment}";
+      throw "FS-720: endpoint ${endpointName} has unsupported assignment ${if assignment == null then "missing" else toString assignment}";
 
   endpointFamily = endpoint:
     let
@@ -59,7 +59,7 @@ in
 if testClientEndpointClients == { } then
   { }
 else if missingRequiredTestClientEndpoints != [ ] then
-  throw "FS-720-HDS-010-SDS-020-SMS-020: missing required endpoint fixtures: ${builtins.concatStringsSep "," missingRequiredTestClientEndpoints}"
+  throw "FS-720: missing required endpoint fixtures: ${builtins.concatStringsSep "," missingRequiredTestClientEndpoints}"
 else
   builtins.mapAttrs
     (name: endpoint:
@@ -75,8 +75,8 @@ else
         namespaceOwner = endpoint.namespaceOwner or "s-router-test-clients";
         sourcePath = "deployment.hosts.s-router-test-clients.hat.endpointClients.${name}";
         gampIds = [
-          "FS-720-HDS-010-SDS-020-SMS-020"
-          "FS-720-HDS-030-SDS-010-SMS-010"
+          "FS-720"
+          "FS-720"
         ];
       }
       // (lib.optionalAttrs (builtins.hasAttr "role" endpoint) {

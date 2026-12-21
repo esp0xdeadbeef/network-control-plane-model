@@ -2,7 +2,7 @@
 #
 # WHY
 # ---
-# FS-310-HDS-010-SDS-010-SMS-110: a renderer must fail the render rather than emit
+# FS-310: a renderer must fail the render rather than emit
 # a rule whose policy authority is missing. `firewall/policy/**` decided WHICH
 # rules exist and was deleted; it now throws, naming this collection. Nothing
 # published it, so every target that needs a firewall was unrenderable.
@@ -56,7 +56,7 @@
 #                     the modelled destination scope. A public-ingress tuple
 #                     with a protected runtime /128 keeps that derivation here;
 #                     dropping it would publish a port-wide accept the model
-#                     never authorized (FS-230-HDS-010-SDS-010-SMS-040).
+#                     never authorized (FS-230).
 #   connectionState   established,related for a bounded return
 #
 # Those are the fields the renderer's emitter already understands

@@ -215,7 +215,7 @@ let
                 if builtins.hasAttr entryName nodeInterfaces || builtins.hasAttr entryName uplinkAttrs then
                   failInventory
                     "inventory.controlPlane.sites.${enterpriseName}.${siteName}.overlays.${overlayName}.runtimeNodes.${nodeName}"
-                    "FS-267-HDS-010-SDS-010-SMS-010: inventory overlay runtime adapter '${entryName}' collides with an existing forwarding-model interface or uplink"
+                    "FS-267: inventory overlay runtime adapter '${entryName}' collides with an existing forwarding-model interface or uplink"
                 else
                   true;
             in

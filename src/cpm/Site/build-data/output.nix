@@ -377,10 +377,10 @@ let
                 # A RECORD PUBLISHES ITS OWN FAMILY.
                 #
                 # The key encodes the family, but a consumer must not parse a map
-                # key to learn it (FS-310-HDS-010-SDS-010-SMS-120): the renderer
+                # key to learn it (FS-310): the renderer
                 # reads `family` from the record and fails closed on null --
                 #
-                #   FS-310-HDS-010-SDS-010-SMS-120: tenantPrefixOwners record
+                #   FS-310: tenantPrefixOwners record
                 #   '4|10.1.0.0/32' publishes no address family (got null)
                 #
                 # measured 2026-12-03 building nixosConfigurations.s-sigma. The

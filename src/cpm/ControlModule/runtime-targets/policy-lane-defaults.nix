@@ -1,4 +1,4 @@
-# FS-540-HDS-010-SDS-010-SMS-045 / FS-315: the policy point realizes the
+# FS-540 / FS-315: the policy point realizes the
 # scope's selected exit in its own policy table.
 #
 # The forwarding model emits the access-selected default on the upstream
@@ -474,11 +474,11 @@ let
   # name -- an access lane and its uplink -- the guess folded them together and the
   # access lane announced the uplink's table while its own default landed in its own:
   #
-  #   measured on network-labs' current-lab fixture (FS-380-HDS-020-SDS-010-SMS-050):
+  #   measured on network-labs' current-lab fixture (FS-380):
   #   p2p-downstream-selector-policy--access-client-edge, own allocation 1001, its
   #   own 0.0.0.0/0 in 1001, lane published tableId 1002 ->
   #   "publishes tableId 1002, but the modeled canonical routes for that lane install
-  #   tables 1001" (FS-310-HDS-010-SDS-010-SMS-120), which stopped s-sigma's build.
+  #   tables 1001" (FS-310), which stopped s-sigma's build.
   #
   # The rewrite is deliberately narrow: a lane is restamped only when the table it
   # publishes is not one its own interface installs anything into. Restamping every
@@ -536,7 +536,7 @@ let
       # tenant's `from <prefix> iif p0 lookup 1001` rule pointed at a table with
       # no default:
       #
-      #   FS-380-HDS-020-SDS-010-SMS-050: downstream-selector traffic entering
+      #   FS-380: downstream-selector traffic entering
       #   from client-edge on p0 must select the same table that contains the p1
       #   internet default route
       #
@@ -590,7 +590,7 @@ let
       # module then decides the lane has no exit at all, the allocation kept the
       # removed table while the lane said `policyRouting = "none"`:
       #
-      #   FS-380-HDS-020-SDS-010-SMS-120, prod-like fixture, 2026-12-04:
+      #   FS-380, prod-like fixture, 2026-12-04:
       #   tenant allocation { tableId = 1002; tableRulePriority = 1001; } and
       #   lane 'access-vlan2' { policyRouting = "none"; } -- the tenant return
       #   table was 1002 (the p2p interface's slot) instead of its own 1001.
@@ -649,7 +649,7 @@ let
     #   interface p2p-policy-upstream-selector--access-client-edge--uplink-isp
     #   lane tableId 1002; the target's only default routes carry 1001 (the
     #   access side) or no table at all -> the canonical bundle has nothing in
-    #   1002, and FS-310-HDS-010-SDS-010-SMS-120 refused the render:
+    #   1002, and FS-310 refused the render:
     #   "publishes tableId 1002, but the modeled canonical routes for that lane
     #   install tables 1001".
     #
@@ -696,7 +696,7 @@ let
     # no default anywhere on the target; keeping it there made the interface
     # publish a table the canonical bundle does not model:
     #
-    #   FS-310-HDS-010-SDS-010-SMS-120: lane 'client-edge' on interface
+    #   FS-310: lane 'client-edge' on interface
     #   'p2p-policy-upstream-selector--access-client-edge--uplink-isp'
     #   publishes tableId 1002, but the modeled canonical routes for that lane
     #   install tables 1001
@@ -739,7 +739,7 @@ let
       # `from 10.1.124.0/24 iif p0 lookup 1001` rule selected a table with no
       # default:
       #
-      #   FS-380-HDS-020-SDS-010-SMS-050: downstream-selector traffic entering
+      #   FS-380: downstream-selector traffic entering
       #   from client-edge on p0 must select the same table that contains the p1
       #   internet default route
       #

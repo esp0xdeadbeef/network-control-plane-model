@@ -10,7 +10,7 @@
 let
   inherit (common) attrsOrEmpty failInventory listOrEmpty;
   ipam = common.ipam or { };
-  # FS-540-HDS-010-SDS-010-SMS-010: the resolver source (the resolver own host or
+  # FS-540: the resolver source (the resolver own host or
   # loopback identity) binds to the modeled egress surface as exactly one
   # preferred-source default per address family on the modeled deterministic
   # route to that surface. Reuse the runtime-origin mechanic so the access DNS
@@ -251,7 +251,7 @@ let
                     "${rawDomain}.";
                 skipPublication = skipPublicationFor domainNs;
               in
-              # FS-560-HDS-010-SDS-010-SMS-050: an explicit namePublication record
+              # FS-560: an explicit namePublication record
               # is the inventory's declaration of the publication namespace
               # owner and boundary. Publication is materialized as its own local
               # authoritative boundary, so it must not additionally require a
@@ -289,7 +289,7 @@ let
                   materializerFamily = family;
                   reverseNamespace = if builtins.elem "PTR" publication.recordClasses then pubReverseZone else null;
                 }
-              # FS-560-HDS-010-SDS-010-SMS-050: when a protected reservation source
+              # FS-560: when a protected reservation source
               # exists without an explicit namePublication contract, emit a default
               # publication with the standard DHCP domain namespace — but only for
               # targets that are the authority for that namespace (not local-only
@@ -664,7 +664,7 @@ let
       # failed test-runtime-origin-dns-provider-allow-from and FS-540.
       #
       # Selected by explicit `interfaceClass` metadata, never by interface name:
-      # FS-310-HDS-010-SDS-010-SMS-120 forbids deriving network meaning from name
+      # FS-310 forbids deriving network meaning from name
       # patterns.
       fabricListeners =
         let
@@ -762,7 +762,7 @@ let
         else
           lib.unique (builtins.concatMap (name: peerPrefix interfaces.${name}) (builtins.attrNames interfaces));
 
-      # FS-540-HDS-010-SDS-010-SMS-045 requires outgoingInterfaces == listen, and a recursion source
+      # FS-540 requires outgoingInterfaces == listen, and a recursion source
       # must be a real listener.  A resolver that advertises a service identity
       # (DHCP/RA listener such as an access resolver's tenant gateway address)
       # already has its resolution identity from that address; adding the
@@ -794,7 +794,7 @@ let
           derivedUpstreamResolvers;
       # AN ITERATIVE RESOLVER GETS NO DERIVED FORWARDER.
       #
-      # FS-540-HDS-010-SDS-010-SMS-045: "Add a public forwarder to iterative
+      # FS-540: "Add a public forwarder to iterative
       # mode; both substrates surface DNS_RECURSION_MODE_INVALID and no fallback
       # is used." The intent for the lab row says exactly this --
       # `recursionMode = "iterative"` with the comment "No `forwarders` here.
@@ -833,7 +833,7 @@ let
           existingForwarders
         else
           derivedForwarders;
-      # GAMP: FS-540-HDS-010-SDS-010-SMS-035 — filter self-referential forwarders
+      # GAMP: FS-540 — filter self-referential forwarders
       nonLoopbackListeners = builtins.filter (addr: addr != "127.0.0.1" && addr != "::1") listeners;
       listenerAddressIndex = builtins.listToAttrs (
         builtins.map
@@ -849,7 +849,7 @@ let
       safeForwarders =
         if selfRefForwarders != [ ] then
           builtins.trace
-            "FS-540-HDS-010-SDS-010-SMS-035: filtered self-referential DNS forwarder input without logging address material"
+            "FS-540: filtered self-referential DNS forwarder input without logging address material"
             (if selfFilteredForwarders == [ ] && derivedForwarders != [ ] then derivedForwarders else selfFilteredForwarders)
         else
           forwarders;
@@ -860,7 +860,7 @@ let
         );
       roles = attrsOrEmpty (existingDns.roles or null);
       recursionRole = attrsOrEmpty (roles.recursion or null);
-      # FS-540-HDS-010-SDS-010-SMS-020: the resolver's own modeled service
+      # FS-540: the resolver's own modeled service
       # identity is the non-loopback addresses it was given as a resolver. When
       # the resolver does not advertise listeners (a core resolver reached
       # through a service path), that identity is its modeled, non-loopback
@@ -967,7 +967,7 @@ let
           inherit protectedReservationPublications;
         };
     in
-    # FS-540-HDS-010-SDS-010-SMS-020: a core resolver reached through a service
+    # FS-540: a core resolver reached through a service
     # path still binds its recursion source to its modeled service identity
     # (its non-loopback listener/interface addresses). Only the
     # advertisement-driven synthesis is access-specific; the identity binding
@@ -1100,7 +1100,7 @@ let
       services = attrsOrEmpty (target.services or null);
       targetDns = attrsOrEmpty (services.dns or null);
       # Scoped to the CORE target on purpose: an access resolver's forwarder lives on the fabric it
-      # is pinned to, and FS-320-HDS-030-SDS-010-SMS-050 asserts that pin. Only the core's plain
+      # is pinned to, and FS-320 asserts that pin. Only the core's plain
       # upstream can be reached over a different exit than its identity address.
       plain =
         (target.role or null) == "core"

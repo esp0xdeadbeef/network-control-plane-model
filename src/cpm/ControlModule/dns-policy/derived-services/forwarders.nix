@@ -65,7 +65,7 @@ in
     if providerAccessRecords != [ ] then
       [ ]
     else if builtins.any hasServiceExternalDnsEgress hostedDnsServices then
-      # FS-540-HDS-010-SDS-010-SMS-035: fail-closed — never inject public
+      # FS-540: fail-closed — never inject public
       # forwarder defaults. When a DNS service has modelled WAN egress but no
       # provider-access upstream record, the intent is incomplete and the CPM
       # must not silently fall back to hard-coded public resolvers. The

@@ -93,7 +93,7 @@ let
   # policy table installs the same destination twice with different next hops --
   # `ip route replace` keys on (table, destination), so the surviving route is
   # whoever wrote last, and the containerlab renderer refuses the site
-  # (FS-310-HDS-020-SDS-010-SMS-060).
+  # (FS-310).
   #
   # The complement is therefore built from ONE member per (family, destination,
   # lane access): the member with the lowest next-hop string, so two evaluations

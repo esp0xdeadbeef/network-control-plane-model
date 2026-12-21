@@ -1,6 +1,6 @@
 { lib }:
 
-# FS-470 (Remote Egress over WireGuard) + FS-470-HDS-010-SDS-010: a node that
+# FS-470 (Remote Egress over WireGuard) + FS-470: a node that
 # advertises, or answers for, a tenant or protected prefix declares that
 # advertisement as explicit intent on the node. The forwarding and
 # control-plane models emit that reachability only when the declaration is

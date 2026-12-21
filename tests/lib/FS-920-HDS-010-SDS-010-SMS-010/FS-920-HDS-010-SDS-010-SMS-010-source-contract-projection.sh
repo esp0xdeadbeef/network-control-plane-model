@@ -1,1 +1,0 @@
-../shared/FS-910-HDS-010-SDS-010-SMS-010-source-contract-projection-fs910-fs920-fs930-source-contract-projection.sh

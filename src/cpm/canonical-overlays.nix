@@ -99,7 +99,7 @@ let
                 providerBootstrapDns = overlay.providerBootstrapDns or [ ];
                 # The MODELLED field name, not a new one. `providerInterface` republished
                 # `runtimeNodes.<node>.service.interface` under an invented key, and the
-                # platform-abstention scan (FS-310-HDS-040-SDS-010-SMS-150) reads a device
+                # platform-abstention scan (FS-310) reads a device
                 # token in an unrecognised key as platform grammar leaking into CPM output:
                 #   NEW VIOLATION: "nebula1" at canonicalOverlays.overlays.1.providerInterface
                 # The scan permits `interface` under `overlays` because that field is the

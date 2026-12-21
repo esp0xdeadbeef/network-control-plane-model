@@ -140,7 +140,7 @@ let
     && builtins.isString (lane.uplink or null)
     && lane.uplink != "";
 
-  # FS-310-HDS-020-SDS-010-SMS-060: the COMPLEMENT BELONGS ON THE INTERFACE THAT
+  # FS-310: the COMPLEMENT BELONGS ON THE INTERFACE THAT
   # OWNS ITS GATEWAY.
   #
   # This used to run per *policy* interface and copy the core lane's default route
@@ -201,7 +201,7 @@ let
             # `s-router-access-dmz` appeared among the complemented lanes on
             # core-isp-a, and
             #
-            #   FS-540-HDS-010-SDS-010-SMS-045 example-overlay-upstream-policy-
+            #   FS-540 example-overlay-upstream-policy-
             #   defaults-preserved
             #
             # failed its first assertion, which requires the complemented lane
@@ -398,7 +398,7 @@ let
               (route: !dropWrongRuntimeOriginComplement route)
               (complementSourceRoutes true base6);
           ifaceLane = (attrsOrEmpty (iface.backingRef or null)).lane or null;
-          # FS-540-HDS-010-SDS-010-SMS-045: A CROSS-LANE COMPLEMENT KEEPS ITS OWN LANE.
+          # FS-540: A CROSS-LANE COMPLEMENT KEEPS ITS OWN LANE.
           #
           # This stamps the host interface's lane onto every route on the
           # interface, which is right for routes that belong to this interface.
@@ -540,7 +540,7 @@ let
       # different tables stranded one direction in a table the other never
       # installs into:
       #
-      #   FS-380-HDS-020-SDS-010-SMS-050: upstream-selector core-lane policy table
+      #   FS-380: upstream-selector core-lane policy table
       #   must return client tenant traffic via the access uplink -- measured
       #   2026-12-04 on 100.64.0.16, p0's rule selected 1001 while the tenant
       #   return route sat in 1002 (the exit lane's table).
@@ -564,8 +564,8 @@ let
         # one policy decision. Several exit lanes are several decisions: sharing
         # one slot put every tenant's default into one table with different next
         # hops, which is ECMP/one-wins, not a dedupe
-        # (FS-540-HDS-010-SDS-010-SMS-040 route key;
-        # FS-315-HDS-010-SDS-010-SMS-020 one occurrence per lane).
+        # (FS-540 route key;
+        # FS-315 one occurrence per lane).
         if coreFacing == 1 && exitFacing == 1 then count else null;
       sharedSlotOf =
         name:
@@ -599,7 +599,7 @@ let
     target: interfaces:
     let
       allocations = indexedInterfaceAllocations target interfaces;
-      # FS-310-HDS-010-SDS-010-SMS-120: the lane's policy table is a MODEL fact and
+      # FS-310: the lane's policy table is a MODEL fact and
       # belongs on the lane, beside the access scope it already names.
       #
       # It was only ever stamped on route records, so an interface's
@@ -609,7 +609,7 @@ let
       # with "lane '...' carries no lane.tableId". The allocation is computed here
       # already -- publish it where the lane is.
       #
-      # The table stays PER INTERFACE here, because FS-315-HDS-010-SDS-010-SMS-020
+      # The table stays PER INTERFACE here, because FS-315
       # makes the table an occurrence owner: "Assign every route to an explicit
       # context table selected by modeled scope or lane", and "Destination
       # equality is used as table or lane authority" is a failure condition. One
@@ -618,7 +618,7 @@ let
       # another interface's default is the sibling-table move FS-315 forbids.
       # THE LANE TABLE IS ONE MODEL FACT, NOT ONE PER INTERFACE.
       #
-      # FS-310-HDS-010-SDS-010-SMS-120 publishes the table the LANE selects
+      # FS-310 publishes the table the LANE selects
       # (`backingRef.lane.tableId`); a renderer installs the lane routes in it and
       # builds the ip rule from it. Stamping each interface own positional slot
       # published several tables for ONE lane on one target (tenant bridge 1001,
@@ -627,7 +627,7 @@ let
       # table with no path off the scope -- the 2026-11-21 cobalt shape.
       #
       # The lane table is the table an interface carrying THIS lane on this target
-      # installs its default into. FS-315-HDS-010-SDS-010-SMS-020 is not violated:
+      # installs its default into. FS-315 is not violated:
       # nothing is copied between tables, the lane is given the table its own
       # default already names. A multi-exit lane whose defaults disagree keeps the
       # per-interface slot, which is the previous behaviour.
@@ -780,7 +780,7 @@ let
         else if laneHasNoExitDefault then
           # A LANE WITH NO EXIT DEFAULT IS NOT A POLICY-Routing SCOPE.
           #
-          # FS-315-HDS-010-SDS-010-SMS-020: "Emit one occurrence for every
+          # FS-315: "Emit one occurrence for every
           # authorized relation and NO occurrence for an unassigned or sibling
           # lane." A tenant bridge on a VPN core carries the tenant but selects no
           # exit -- there is no default in its lane on that target -- so publishing
@@ -798,7 +798,7 @@ let
           # kept `tableId` and `policyRoutingFamilyTable` beside the statement that
           # there is no scope, so a consumer could still read a table out of a lane
           # that declares none -- and the tenant post-pass below did exactly that
-          # (FS-380-HDS-020-SDS-010-SMS-120: the tenant allocation adopted the
+          # (FS-380: the tenant allocation adopted the
           # lane table 1002 while the lane said no-exit-default). Removing the
           # table here leaves the allocation's own semantic slot (1001) in place,
           # which is the table the tenant surface actually selects.
@@ -868,7 +868,7 @@ let
       effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
       interfaces = attrsOrEmpty (effective.interfaces or null);
       allocations = indexedInterfaceAllocations target interfaces;
-      # FS-315-HDS-010-SDS-010-SMS-020: the target-originated selection. A
+      # FS-315: the target-originated selection. A
       # lookup the runtime target originates itself -- a hop-generated ICMP
       # error, which carries no ingress selector -- must select a context table
       # from modeled selection instead of an ambient fallback table. The owner
@@ -904,7 +904,7 @@ let
             source = "control-plane-model";
             ownerInterface = ownerInterface;
             tableId = (allocations.${ownerInterface}).tableId;
-            # FS-315-HDS-010-SDS-010-SMS-020: a target-originated lookup must
+            # FS-315: a target-originated lookup must
             # first consult the connected/local routes (the target's own on-link
             # peer addresses), and only fall through to the owner context table
             # for prefixes main has no route for. Emitting a bare `lookup
@@ -1022,7 +1022,7 @@ let
                   }
             )
             interfaces;
-      # FS-540-HDS-010-SDS-010-SMS-045: ON AN UPSTREAM SELECTOR THE LANE'S
+      # FS-540: ON AN UPSTREAM SELECTOR THE LANE'S
       # DEFAULT ARRIVES VIA THE CORE-SIDE COMPLEMENT, SO IT MUST COUNT AS ONE.
       #
       # `policyTableComplements` copies an internal-reachability route into the
@@ -1039,7 +1039,7 @@ let
   # defaults on
       # the selector while its policy counterpart 10.10.0.50/31 had 1, so the
       # lane's table never received the streaming default and
-      # `FS-540-HDS-010-SDS-010-SMS-045` reported "site-a policy uplink lanes
+      # `FS-540` reported "site-a policy uplink lanes
       # must carry IPv4 and IPv6 defaults". Every other lane either already had
       # a default of its own or a sibling that supplied one, which is why only
       # the streaming lane was red.
@@ -1288,7 +1288,7 @@ let
               # EVERY TABLE THE LANE OWNS AND A RULE SELECTS NEEDS THE
               # OCCURRENCE: the tenant bridge, and the access-edge p2p that
               # carries the same lane into the selector.
-              # FS-315-HDS-010-SDS-010-SMS-020 requires "one occurrence for
+              # FS-315 requires "one occurrence for
               # every authorized relation
               # and no occurrence for an unassigned or sibling lane" and permits
               # "the same destination in different tables only when each

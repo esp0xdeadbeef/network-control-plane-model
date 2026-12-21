@@ -1,4 +1,4 @@
-# FS-230-HDS-010-SDS-010-SMS-040: Nebula IPv6 public-ingress tuple authority —
+# FS-230: Nebula IPv6 public-ingress tuple authority —
 # preserves TCP/UDP protocol independence, emits normalized control-plane
 # records with one resolved provider ingress surface, protected runtime-
 # address derivation handle, selected route-table set, and no outbound/
@@ -218,7 +218,7 @@ let
     (attrsOrEmpty ((attrsOrEmpty target.effectiveRuntimeRealization).loopback or null)).addr4 or null
   );
 
-  # FS-230-HDS-010-SDS-010 / FS-270-HDS-010-SDS-010: the post-translation
+  # FS-230 / FS-270: the post-translation
   # source-rewrite identity is per relation, not per core. Two public-ingress
   # services on one core must not share a rewrite address, so give each relation
   # its own address inside the core's existing loopback pool.
@@ -415,7 +415,7 @@ let
             sourcePreservation
             returnBehavior
             ;
-          # FS-790-HDS-010-SDS-010-SMS-010: a public-ingress row must publish the
+          # FS-790: a public-ingress row must publish the
           # exposure identity it authorizes. The record named the surface, the
           # source scope, the target service/endpoint and the tuples, but no
           # identity, so a consumer could not tell which exposure a row is about

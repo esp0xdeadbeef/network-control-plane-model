@@ -1,7 +1,7 @@
 # FS-465 Layer Boundary Contract: the overlay transport contract applies to
 # every selected overlay technology, including Nebula and WireGuard.
 #
-# FS-470-HDS-010-SDS-010-SMS-090 owns the WireGuard provider-contract instance.
+# FS-470 owns the WireGuard provider-contract instance.
 # This module resolves the MTU of ANY modeled overlay -- a provider contract's
 # `profile.generatedPeer.mtu` or a Nebula overlay's modeled tun MTU -- and binds
 # one resolved contract onto the source access advertisements, naming the
@@ -103,7 +103,7 @@ let
     else
       {
         diagnostic = {
-          traceId = "FS-465-HDS-010-SDS-010-SMS-010";
+          traceId = "FS-465";
           code = "ACCESS_OVERLAY_PATH_MTU_AMBIGUOUS";
           sourceLayer = "inventory";
           message =

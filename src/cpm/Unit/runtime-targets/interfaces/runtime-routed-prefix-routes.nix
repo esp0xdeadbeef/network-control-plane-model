@@ -35,7 +35,7 @@ let
     if family == null || !isNonEmptyString sourceFile then
       null
     else if !validDerivation then
-      throw "FS-350-HDS-010-SDS-010-SMS-060: runtime routed prefix for tenant '${tenantName}' lacks valid delegatedPrefixLength, perTenantPrefixLength, or slot derivation metadata"
+      throw "FS-350: runtime routed prefix for tenant '${tenantName}' lacks valid delegatedPrefixLength, perTenantPrefixLength, or slot derivation metadata"
     else
       {
         inherit

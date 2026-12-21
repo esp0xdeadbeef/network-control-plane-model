@@ -19,7 +19,7 @@
           routes;
       routeDiagnostic = ifaceName: iface: family: route:
         {
-          gampId = "FS-800-HDS-010-SDS-013-SMS-020";
+          gampId = "FS-800";
           code = "pppoe-p2p-default-reachability-stripped";
           severity = "fatal";
           mode = "fail-closed";

@@ -36,7 +36,7 @@ let
       true
     else
       let
-        rowId = if builtins.isString (scenario.gampId or null) then scenario.gampId else "FS-800-HDS-010-SDS-011";
+        rowId = if builtins.isString (scenario.gampId or null) then scenario.gampId else "FS-800";
         requiredFields = requireList "${scenarioPath}.requiredFields" scenario.requiredFields;
         normalizedRequiredFields =
           builtins.genList

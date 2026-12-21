@@ -36,7 +36,7 @@
 { lib }:
 cpm:
 let
-  # FS-170-HDS-010-SDS-010-SMS-030: "equivalent" is the model's own predicate,
+  # FS-170: "equivalent" is the model's own predicate,
   # the same one the precedence check uses. A relation id and a priority do not
   # make two rules equivalent -- the concrete ingress/egress pair, family,
   # traffic type, matches, intent and resolved source scope do. De-duplicating

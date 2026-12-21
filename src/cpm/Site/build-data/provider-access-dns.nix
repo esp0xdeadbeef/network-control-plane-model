@@ -104,7 +104,7 @@ let
           failInventory
             "${scenarioPath}.dns.resolver"
             "provider-access DNS followSource requires an explicit resolver source record before CPM handoff";
-      # GAMP: FS-540-HDS-010-SDS-010-SMS-025 — killswitch bypass detection
+      # GAMP: FS-540 — killswitch bypass detection
       # When the DNS killswitch is enabled (FS-550), follow-source DNS records
       # must not circumvent the killswitch by routing through provider uplinks.
       killswitchBlock = (dns.killswitch or false) == true;

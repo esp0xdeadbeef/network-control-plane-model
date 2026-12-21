@@ -47,7 +47,7 @@ let
       # runtime `sourceFile` reference and its delegated derivation metadata.
       # Consumers materialize dynamic authority from that record (the policy-only
       # `delegated-public-egress` default, dynamic firewall CIDRs and dynamic
-      # unsafe routes -- FS-460-HDS-010-SDS-010-SMS-050), so keeping only
+      # unsafe routes -- FS-460), so keeping only
       # destination-bearing records here silently dropped the whole class.
       keepPeerRoute = r: r.dst != null || isRuntimeRouted r;
     in

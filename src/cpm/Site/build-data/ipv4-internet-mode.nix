@@ -138,8 +138,8 @@ let
               ": it declares masqueradeSourcePrefixes4 ${builtins.toJSON declared}, "
               + "none of which is a private IPv4 prefix"
           )
-          + ". FS-380-HDS-020-SDS-010 requires this scope to fail closed.";
-        spec = "FS-380-HDS-020-SDS-010";
+          + ". FS-380 requires this scope to fail closed.";
+        spec = "FS-380";
         declaredSourcePrefixes = declared;
       })
     natTargetsWithoutRecord;
@@ -303,7 +303,7 @@ in
   diagnostics = {
     routedPublicIpv4 = routedPublicDiagnostics;
     hostOnlyIpv4Boundary = hostOnlyDiagnostics;
-    # FS-380-HDS-020-SDS-010 requires that a core scope declaring internet
+    # FS-380 requires that a core scope declaring internet
     # egress but yielding no `ipv4.internetModes.privateNat44` record fails
     # closed rather than silently producing a model with no NAT record. Without
     # this the omission is invisible: the compiled cobalt site carried no

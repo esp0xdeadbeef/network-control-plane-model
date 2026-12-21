@@ -32,7 +32,7 @@ let
               {
                 inherit enterprise site;
                 target = targetName;
-                # FS-267-HDS-010-SDS-010-SMS-010: the roles this target holds, as a
+                # FS-267: the roles this target holds, as a
                 # SET. A target can be a core and an overlay terminator at once, and
                 # the scalar `role` could name only one of those -- so a consumer
                 # that keyed on the losing name could not find the function at all,

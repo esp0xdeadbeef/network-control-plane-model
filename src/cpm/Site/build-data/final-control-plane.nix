@@ -488,7 +488,7 @@ let
         ))
       (addCoreTenantReturnRoutes runtimeTargetsWithProvider);
 
-  # FS-540-HDS-010-SDS-010-SMS-045 / FS-315: the policy point carries the
+  # FS-540 / FS-315: the policy point carries the
   # selected exit default in its own policy lane, complemented from the peer
   # end of the same modeled link (never inferred from names or order).
   addPolicyLaneDefaults = import ../../ControlModule/runtime-targets/policy-lane-defaults.nix {
@@ -521,7 +521,7 @@ let
       targetDns = common.attrsOrEmpty (services.dns or null);
       roles = common.attrsOrEmpty (targetDns.roles or null);
       recursionRole = common.attrsOrEmpty (roles.recursion or null);
-      # FS-540-HDS-010-SDS-010-SMS-020: THE EXEMPTION IS FOR A CORE THAT OWNS AN
+      # FS-540: THE EXEMPTION IS FOR A CORE THAT OWNS AN
       # EXIT, NOT FOR EVERY CORE WITH A FORWARDER.
       #
       # The requirement is scoped to a resolver that owns a MODELLED EGRESS
@@ -603,7 +603,7 @@ let
     services = resolvedServices;
     allowedRelations = (siteAttrs.communicationContract or { }).allowedRelations or [ ];
   };
-  # FS-540-HDS-010-SDS-010-SMS-045 D4: the modeled internal return path for the
+  # FS-540 D4: the modeled internal return path for the
   # fabric's p2p pool. Applied here, on the final tree, so the routes are in the
   # record the renderer consumes (the same reason stripCoreSourcePin lives here).
   addFabricHostRoutes = (import ../../ControlModule/runtime-targets/fabric-host-routes.nix {

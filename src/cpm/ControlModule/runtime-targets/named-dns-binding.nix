@@ -52,7 +52,7 @@ let
       context ? null,
     }:
     {
-      traceId = "FS-525-HDS-010-SDS-010-SMS-010";
+      traceId = "FS-525";
       inherit code requester resolverService;
       enterprise = enterpriseName;
       site = siteName;
@@ -519,7 +519,7 @@ let
   # HAT: `dig @10.1.0.16` from the core itself returned "missing question
   # section" (a refused reply), and from the access node it timed out.
   #
-  # FS-540-HDS-010-SDS-010-SMS-020 requires the requester ACLs to classify every
+  # FS-540 requires the requester ACLs to classify every
   # source that can laterally reach a resolver rather than relying on a one-sided
   # ACL. A fabric p2p peer of a resolver node is exactly such a source.
   #
@@ -665,7 +665,7 @@ let
         target
     ) targets;
 
-  # FS-525-HDS-010-SDS-010-SMS-010: the core requester ACL must come from the
+  # FS-525: the core requester ACL must come from the
   # modeled access-to-core requester relations, never from an inventory
   # literal. When the binding cannot resolve its relation endpoint (or the exit
   # policy is inconsistent) the module fails closed, so any pre-existing
@@ -707,7 +707,7 @@ let
       coreTargetName = targetNameForNode coreNodeName;
       requesterTargetName = requesterTargetNameForService requesterServiceName;
       families = listOrEmpty (binding.allowedAddressFamilies or null);
-      # FS-540-HDS-010-SDS-010-SMS-010 / URS 113: the compiler owns and emits the binding's
+      # FS-540 / URS 113: the compiler owns and emits the binding's
       # resolved `egressSurface` ({ kind; uplinks }); the control-plane model
       # consumes it (it does not re-derive the exit from the intent).
       selectedUplinks = egressSurfaces.pinnedSurfaces (attrsOrEmpty (binding.egressSurface or null));
@@ -773,7 +773,7 @@ let
       coreRecursion = attrsOrEmpty (coreRoles.recursion or null);
       egressPolicy = dnsEgressPolicyFor {
         target = coreTarget;
-        # FS-540-HDS-010-SDS-010-SMS-010/045: the resolver source binds to the exit selected for
+        # FS-540/045: the resolver source binds to the exit selected for
         # the recursive relationship, declared by the binding's `egressSurface`.
         # The relation names the exit scope, not the surface; the binding
         # selects the surface deterministically (route order is not authority).
@@ -847,7 +847,7 @@ let
           listOrEmpty (service coreServiceName).forwarders or null
           ++ listOrEmpty (service coreServiceName).upstreamResolvers or null
         );
-        # FS-540-HDS-010-SDS-010-SMS-020: a resolver that owns a modeled exit
+        # FS-540: a resolver that owns a modeled exit
         # binds its source through that exit surface (the runtime-origin
         # preferred-source default on the egress), so it carries no resolver
         # identity source-prefix list. Only a resolver that owns no modeled exit
@@ -902,7 +902,7 @@ let
           else
             (coreDns.dnsFile or null);
         egress = {
-          # FS-540-SMS-010/045: the selected exit is declared by the binding's
+          # FS-540: the selected exit is declared by the binding's
           # `egressSurface`; the relation names only the resolved scope. Use the
           # binding-derived selected exits for the emitted egress surface.
           uplinks = if selectedUplinks != [ ] then selectedUplinks else uplinks;
@@ -938,7 +938,7 @@ let
           enabled = true;
           source = "dns-service";
           policyRoutingRequired = true;
-          # FS-540-HDS-010-SDS-010-SMS-010/045: the resolver egress is bound to the selected exit
+          # FS-540/045: the resolver egress is bound to the selected exit
           # surface. The emitted `uplinks` is that selection, and it must equal
           # the policy-routing `selectedUplink` so the renderer sees one complete
           # model-owned selection.

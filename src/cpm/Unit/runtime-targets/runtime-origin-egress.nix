@@ -98,7 +98,7 @@ in
       ];
       sourceHasModeledUnderlay =
         if interfaces == null then true else hasModeledRuntimeOriginUnderlay interfaces;
-      # FS-370-HDS-010-SDS-010-SMS-010: the egress identity is owned by the
+      # FS-370: the egress identity is owned by the
       # forwarding model. The overlay-egress preferred source belongs to the node
       # the forwarding model marks as a modeled exit with an eligible egress
       # surface, not to every core by role. A node with no modeled egress is not
@@ -131,7 +131,7 @@ in
           iface:
           hasDefault 4 ((attrsOrEmpty (iface.routes or null)).ipv4 or [ ])
           || hasDefault 6 ((attrsOrEmpty (iface.routes or null)).ipv6 or [ ]);
-        # FS-370-HDS-010-SDS-010-SMS-010 / FS-540-HDS-010-SDS-010-SMS-010: the
+        # FS-370 / FS-540: the
         # preferred source is realized as exactly ONE preferred-source default
         # per address family on the modeled deterministic route to the selected
         # egress surface. Decorate exactly one default-carrying interface (the

@@ -97,7 +97,7 @@ let
           }
         else
           { };
-      # GAMP-ID: FS-800-HDS-030-SDS-020-SMS-020
+      # FS-ID: FS-800
       normalizePPPoEIpv6 = clientPath: value:
         let
           ipv6Path = "${clientPath}.ipv6";
@@ -144,7 +144,7 @@ let
           fallbackPolicy = requireEnum "${ipv6Path}.fallbackPolicy" [ "none" ] (ipv6.fallbackPolicy or null);
         }
         // (
-          # FS-800-HDS-030-SDS-020-SMS-030: the module publishes one active
+          # FS-800: the module publishes one active
           # generation identity and an opaque prefix handle, consuming IAID and
           # the PD request identity.
           #

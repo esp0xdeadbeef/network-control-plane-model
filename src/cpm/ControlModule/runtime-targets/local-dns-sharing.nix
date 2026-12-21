@@ -175,7 +175,7 @@ let
       (map (entry: ((attrsOrEmpty (entry.relation or null)).id or null)) localSharingRelations)
   );
 
-  # FS-560-HDS-010-SDS-020-SMS-010: a relation the compiler already rejected
+  # FS-560: a relation the compiler already rejected
   # (naming it in a fail-closed warning, e.g. the local-only authority leak) is
   # not an unmodeled relation; do not double-report it as a missing
   # namespace-sharing intent.
@@ -216,7 +216,7 @@ let
 
   unmodeledLocalAuthorityWarnings = map
     (relation: {
-      traceId = "FS-560-HDS-010-SDS-020-SMS-010";
+      traceId = "FS-560";
       code = "DNS_LOCAL_SHARING_INTENT_MISSING";
       sourceLayer = "intent";
       requester = "service:${toString ((attrsOrEmpty relation.from).name or "<missing>")}";
@@ -241,7 +241,7 @@ let
       context ? null,
     }:
     {
-      traceId = "FS-540-HDS-010-SDS-010-SMS-020";
+      traceId = "FS-540";
       inherit code requester resolverService;
       enterprise = enterpriseName;
       site = siteName;
@@ -416,7 +416,7 @@ let
       providerAllowFrom = listOrEmpty (providerDns.allowFrom or null);
       providerPatch = {
         allowFrom = builtins.filter (prefix: !builtins.elem prefix requesterPrefixes) providerAllowFrom;
-        # FS-560-SMS-020: an authority that only owns local namespaces must not
+        # FS-560: an authority that only owns local namespaces must not
         # recurse. Carry that explicitly so the renderer emits the terminal root
         # refusal; an `allow` source action above is then safe (it authorizes the
         # shared zones, not recursion). An authority that forwards to a core
@@ -430,7 +430,7 @@ let
           {
             requesterService = requesterService;
             sourcePrefixes = requesterPrefixes;
-            # FS-560-HDS-010-SDS-020-SMS-020: refuse_non_local is only for a
+            # FS-560: refuse_non_local is only for a
             # local-data-only source. This requester forwards the shared
             # namespace to this authority (localForwardZones above), so a
             # refuse_non_local source action blocks the very zone the grant

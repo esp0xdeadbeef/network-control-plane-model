@@ -54,13 +54,13 @@ let
     trafficClasses = [ "overlay-control" "overlay-service" ];
     unscopedSourceAccepted = false;
     interfaceTupleOnlyAuthority = false;
-    diagnostic = "FS-305-HDS-010-SDS-010-SMS-010: virtual adapter traffic must retain structured source authority before renderer handoff";
+    diagnostic = "FS-305: virtual adapter traffic must retain structured source authority before renderer handoff";
   };
   spoofing = {
     rejection = "fail-closed";
     spoofedSourceAccepted = false;
     interfaceTupleOnlyBypass = false;
-    diagnostic = "FS-305-HDS-010-SDS-010-SMS-010: spoofed or interface-only virtual-adapter source authority is rejected";
+    diagnostic = "FS-305: spoofed or interface-only virtual-adapter source authority is rejected";
   };
   hygieneBoundary = {
     inherit boundaryIdentity sourceScopeAuthority hygieneDecision spoofing;

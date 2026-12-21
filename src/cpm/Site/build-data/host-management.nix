@@ -54,7 +54,7 @@ let
     inherit code reason message;
     severity = "warning";
     sourceLayer = "inventory";
-    traceId = "FS-982-HDS-010-SDS-010-SMS-120";
+    traceId = "FS-982";
     scope = {
       kind = "site";
       enterprise = enterpriseName;

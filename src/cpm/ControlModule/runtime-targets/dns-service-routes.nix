@@ -3,7 +3,7 @@
 let
   inherit (common) attrsOrEmpty listOrEmpty mergeRoutes;
 
-  # FS-315-HDS-010-SDS-010-SMS-010: COLLAPSE EXACT DUPLICATES, KEEP THE UNION.
+  # FS-315: COLLAPSE EXACT DUPLICATES, KEEP THE UNION.
   #
   # The spec says it twice, in both directions:
   #
@@ -392,7 +392,7 @@ let
 
   # The requester leg always carries the requester lane tag, on every node
   # including policy: that tag is what places the endpoint prefix in the
-  # requester's policy table (FS-540-HDS-010-SDS-010-SMS-040 D3). Suppressing it
+  # requester's policy table (FS-540 D3). Suppressing it
   # on policy leaves the requester with permission and a forwarder but no route
   # in the table its local-origin rule selects.
   tagRequesterLaneRoutes =
@@ -535,7 +535,7 @@ let
                 && !((rule.returnRule or false) && sameLogicalNode rule.fromInterface rule.toInterface))
               (listOrEmpty (forwarding.rules or [ ]))
           );
-      # FS-540-HDS-010-SDS-010-SMS-020 requester-lane authority is independent
+      # FS-540 requester-lane authority is independent
       # of the provider-facing rule class: a tenant-set/service relation is the
       # requester leg the resolver relation admitted, and it must carry the
       # emitted endpoint prefix on that requester lane with the lane's modelled

@@ -67,7 +67,7 @@ let
       sourceKind = scope.sourceKind or null;
     };
 
-  # FS-270-HDS-010-SDS-010-SMS-010: core-transit-mesh admission is policy
+  # FS-270: core-transit-mesh admission is policy
   # authority, not topology provenance. A relation ID, comment, or non-bypass
   # label proves origin but never authorizes packets. Interface-pair transport
   # without enforceable packet matches is admissible only with a complete
@@ -80,7 +80,7 @@ let
   #     admitted to core-transit-mesh or generate a bare
   #     public-to-internal interface accept.
   # Host-local separation for admitted transit surfaces is owned by sibling
-  # FS-270-HDS-010-SDS-010-SMS-030.
+  # FS-270.
   backingRefOf = iface: attrsOrEmpty (iface.backingRef or null);
 
   isExternalSurface = iface:
@@ -139,7 +139,7 @@ let
         external = false;
         modeledPeer = peer;
         hostFacing = iface.hostFacing or false;
-        hostLocalSeparation = "FS-270-HDS-010-SDS-010-SMS-030";
+        hostLocalSeparation = "FS-270";
       };
 
   admissibleTransitInterfaces =
@@ -149,7 +149,7 @@ let
     builtins.filter (iface: !(transitIsolationProof iface).admissible) transitInterfaces;
 
   transitAdmission = {
-    module = "FS-270-HDS-010-SDS-010-SMS-010";
+    module = "FS-270";
     admitted = map (iface: transitIsolationProof iface) admissibleTransitInterfaces;
     denied = map
       (iface:
@@ -198,7 +198,7 @@ let
       policyPoint = "core-transit-mesh";
     };
 
-  # FS-270-HDS-010-SDS-010-SMS-010: return traffic is bounded stateful reply
+  # FS-270: return traffic is bounded stateful reply
   # traffic, never an independently initiated reverse new flow. The reverse
   # leg carries an established,related connection-state constraint; a
   # state-unqualified reverse accept requires a distinct modeled reverse

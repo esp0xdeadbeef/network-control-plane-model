@@ -1,88 +1,29 @@
 # AGENTS.md: network-control-plane-model
 
-Instructions for AI agents working in this repository.
+Read the executable functional contract before changing behavior:
+`../network-codex-agent/GAMP/FS/README.md` (and `GAMP/FS/README.md` for the site
+repo). The FS is the single requirements/design contract; cite stable `FS-NNN`
+IDs and the owning-layer fact only. There is no legacy multi-layer spec bible, trace-chain filename/header, or generated status table; do not reintroduce one.
 
-## CI: check the last GitHub Actions run, then fix what it reports
+## How to work here
 
-GitHub Actions is the source of truth for whether this repository is healthy.
-The workflows live in `.github/workflows/`.
-
-`ci.yml` runs on every push to `main`, on every pull request, and on demand.
-It has two jobs:
-
-- `flake-check` evaluates the flake.
-- `test suite` runs `./run-all-tests.sh` after installing `rg`, `jq`,
-  `gron`, `sops` and `yq` (the runner image ships none of them).
-
-`flake-lock-update.yml`, where present, bumps `flake.lock` nightly and pushes
-only when the flake still checks.
-
-### Before you start, and before you call a task done
-
-```bash
-gh run list --limit 5                # newest runs first
-gh run view <run-id>                 # per-job pass/fail
-gh run view <run-id> --log-failed    # only the failing step's output
-gh run watch <run-id>                # follow a run you just pushed
-```
-
-Do not report work as complete while the newest run on `main` is red. Quote the
-run id and its conclusion in your summary.
-
-### Reproducing a failure
-
-Run exactly what the job runs, from the repository root:
-
-```bash
-nix flake check --no-build -L --show-trace
-NETWORK_REPO_DIRECT_TEST_OK=1 ./run-all-tests.sh
-```
-
-`NETWORK_REPO_DIRECT_TEST_OK=1` is what CI sets; it silences the
-"direct repo tests are partial" guard, so leaving it off changes behaviour.
-
-### Fixing rules
-
-1. Fix the root cause in the layer that owns the behaviour. A red job is a
-   defect in this repository — never "pre-existing", "environmental", "a
-   flake", or "not mine".
-2. Never make a test pass by deleting it, weakening an assertion, adding a
-   skip/opt-in flag, or widening an error path with `|| true`. A test that
-   passes because it stopped asserting is still a failure.
-3. If the documentation a test asserts is stale, update the documentation *and*
-   the test to the current contract. Do not bend the code to an obsolete spec.
-4. If a tool is missing from the runner, add it to the `Install test
-   dependencies` step. Do not guard the test on the tool's absence.
-5. Tests that need live infrastructure (containers, live hosts, secrets) stay
-   opt-in and must remain skipped in CI; they must not become silently passing
-   because the environment lacks them.
-
-## Fix It Upstream On `main` — Do Not Stop At "Blocked"
-
-A missing, wrong, or ambiguous fact from a layer upstream of this one is
-**never** a reason to stop. It is the work, and it is fixed on `main`.
-
-- **Fix the owning layer, on `main`, in this lane.** If the root cause is
-  upstream, make the upstream fix in the owning repository on the branch that
-  lands on `main`, then land this repository's change against it. The trace chain
-  is `URS -> FS -> HDS -> SDS -> SMS -> CMC -> SMT/SIT/HAT/SAT`; walk up to the
-  lowest layer that is actually wrong and fix it there. Do not stop one layer
-  short, note a `SPEC_DEFECT`/`UPSTREAM_TRACE_GAP`, and hand back.
-- **A lane is not done while the upstream defect is open.** A clean `git status`
-  with an unlanded upstream gap is `COMMIT_BLOCKED`, not success. The upstream
-  fix and the downstream change are the same unit of work.
-- **Do not route around a gap with derivation.** Do not invent a field,
-  reclassify a value, slice or pattern-match a name, default a missing fact
-  (`or "literal"`, `or true`), or move a decision up/down a layer to make it
-  resolve. If the fact belongs upstream, it is carried upstream — in a spec,
-  then in the producer, then in this stage. Every "make it work locally" repair
-  of this class has had to be reverted.
-- **Supplier-owned layers are yours to fix now.** `GAMP/HDS/**`, `GAMP/SDS/**`,
-  and `GAMP/SMS/**` are corrected by a `SPEC_MAINTENANCE` lane on `main`. Only
-  `GAMP/URS/**` and `GAMP/FS/**` are user-owned: raise those as
-  `URS_FS_CHANGE_REQUIRED` with the smallest proposed diff. Everything
-  supplier-owned is fixed now, not deferred.
-- **Never evade the check to look done.** No split strings, character lists,
-  base64/escaped payloads, dynamic code generation, broad ignores, skipped
-  assertions, weakened asserts, `|| true`, or allowlists that hide the gap. A
-  test that passes because it stopped asserting is still red.
+- Root cause first: find the first wrong owning layer, write a focused failing
+  test in that layer, record RED, then make the smallest fix and record GREEN.
+- This repository owns: Control-plane model over the staged forwarding model: canonical collections for interfaces, routes, policy rules, firewall rules/NAT, runtime targets, sites, overlays, DNS, secrets, reservations and state contracts.
+- FS coverage for this repository: FS-010 FS-020 FS-025 FS-040 FS-050 FS-060 FS-080 FS-100 FS-110 FS-168 FS-170 FS-180 FS-181 FS-190 FS-200 FS-210 FS-220 FS-230 FS-240 FS-250 FS-255 FS-260 FS-265 FS-267 FS-270 FS-275 FS-280 FS-290 FS-300 FS-305 FS-315 FS-322 FS-323 FS-330 FS-340 FS-350 FS-360 FS-370 FS-380 FS-381 FS-390 FS-400 FS-410 FS-420 FS-430 FS-440 FS-450 FS-460 FS-465 FS-470 FS-480 FS-481 FS-482 FS-483 FS-490 FS-500 FS-510 FS-520 FS-525 FS-530 FS-540 FS-550 FS-560 FS-570 FS-580 FS-590 FS-600 FS-610 FS-620 FS-625 FS-810 FS-820 FS-830 FS-840 FS-860 FS-870 FS-880 FS-890 FS-900 FS-910 FS-920 FS-970
+- Tests are lean, reusable scenario/property tests under `tests/` (run with
+  `./run-all-tests.sh`; individual scripts also run directly). Tests cite FS IDs;
+  no copied per-atom tests, no existence-only stubs, no skipped verdicts.
+- Use the shared model fixture helper `../network-labs/tests/lib/model-fixture.sh`
+  when a test needs a real canonical bundle; never commit generated outputs or
+  local path flake inputs.
+- Never edit or read protected production surfaces (`prod-network/prod/`,
+  `prod-network/current/`, `*-prod` / `*-legacy-prod` configs/secrets/pins, or
+  `secrets/` values). Never add SSH keys or grant agent-box access. SAT is
+  operator-only: never run or schedule SAT and never SSH to s-nodus or `-new`
+  hosts; work only in tests and the emulated FAT environment.
+- No `lib.mkForce` in `-new` fixtures; no `TODO`/`BUG` markdown. Delete dead or
+  legacy paths instead of layering compatibility shims.
+- Commit on canonical `main` from the existing `~/github/network-control-plane-model` checkout, push
+  normally (never force), and keep dependency flake locks on branch-based
+  `network-*` inputs that follow root `nixpkgs`.

@@ -15,9 +15,9 @@ in
     inherit common;
     lib = if lib != null then lib else throw "buildUpstreamSelectorRules requires lib (link-identity parsing)";
   };
-  # FS-270-HDS-010-SDS-010-SMS-010: post-DNAT per-hop route/tuple continuity
+  # FS-270: post-DNAT per-hop route/tuple continuity
   # evaluation for translated public-ingress tuples. Consumed with modeled
   # translated-tuple hop chains (public-ingress tuple authority,
-  # FS-310-HDS-020-SDS-010-SMS-075 chain).
+  # FS-310 chain).
   evaluatePostDnatContinuity = import ./rules/post-dnat-continuity.nix { inherit common; };
 }

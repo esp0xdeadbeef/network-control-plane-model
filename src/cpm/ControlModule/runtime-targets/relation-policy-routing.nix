@@ -57,7 +57,7 @@ let
     if builtins.length matches == 1 then
       builtins.head matches
     else
-      failForwarding "${sitePath}.runtimeTargets.${targetName}.effectiveRuntimeRealization.interfaces" "FS-270-HDS-010-SDS-010-SMS-020: policy-required lateral path needs exactly one ${kind} interface for access '${access}'";
+      failForwarding "${sitePath}.runtimeTargets.${targetName}.effectiveRuntimeRealization.interfaces" "FS-270: policy-required lateral path needs exactly one ${kind} interface for access '${access}'";
 
   prefixRecordsFor =
     family: tenant: owner:
@@ -243,7 +243,7 @@ let
         if pairsByFamily != [ ] then
           true
         else
-          failForwarding "${sitePath}.trafficPaths.${path.relationId}" "FS-270-HDS-010-SDS-010-SMS-020: policy-required lateral service has no shared source and provider address-family authority";
+          failForwarding "${sitePath}.trafficPaths.${path.relationId}" "FS-270: policy-required lateral service has no shared source and provider address-family authority";
       selectorFor =
         direction: pair:
         let
@@ -252,7 +252,7 @@ let
           policy = if forward then sourcePolicy.value else destinationPolicy.value;
           sourcePrefix = if forward then pair.sourcePrefix else pair.destinationPrefix;
           destinationPrefix = if forward then pair.destinationPrefix else pair.sourcePrefix;
-          # FS-315-HDS-010-SDS-010-SMS-020: the route must send the packet to the
+          # FS-315: the route must send the packet to the
           # lane the *next* hop expects, which depends on this target's role.
           #  - downstream-selector (ingress side): the packet entered from the
           #    source access and must reach the policy on the policy's *source*
@@ -296,7 +296,7 @@ let
         selector:
         let
           forward = selector.direction == "forward";
-          # FS-315-HDS-010-SDS-010-SMS-020: the route sent to the next hop must
+          # FS-315: the route sent to the next hop must
           # use the same lane the selector named as `routeInterface`, which is
           # role-aware (downstream-selector -> source lane; policy -> destination
           # lane). Recomputed here to match `routePolicyFor`.
@@ -312,10 +312,10 @@ let
             if peer != null then
               true
             else
-              failForwarding "${sitePath}.runtimeTargets.${targetName}.effectiveRuntimeRealization.interfaces.${policyEntry.name}.${addressField}" "FS-270-HDS-010-SDS-010-SMS-020: selected policy-state lane requires a point-to-point peer";
+              failForwarding "${sitePath}.runtimeTargets.${targetName}.effectiveRuntimeRealization.interfaces.${policyEntry.name}.${addressField}" "FS-270: selected policy-state lane requires a point-to-point peer";
         in
         builtins.seq _hasPeer {
-          # FS-270-HDS-010-SDS-010-SMS-020: the route selector must itself carry
+          # FS-270: the route selector must itself carry
           # the policy-table reachability route -- the renderer validates it on
           # the selector interface. Emitting it only for `policyEntry.name` left
           # selector targets without the route (the name belongs to the policy
@@ -383,7 +383,7 @@ let
         if count == 0 || priorityBase > 0 then
           true
         else
-          failForwarding "${sitePath}.runtimeTargets.${targetName}.effectiveRuntimeRealization.routeSelectionRules" "FS-270-HDS-010-SDS-010-SMS-020: relation route-selection priority space is exhausted";
+          failForwarding "${sitePath}.runtimeTargets.${targetName}.effectiveRuntimeRealization.routeSelectionRules" "FS-270: relation route-selection priority space is exhausted";
       realizations = builtins.seq _priorityCapacity (
         builtins.genList (
           index:
