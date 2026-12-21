@@ -6,8 +6,57 @@ workspace_root="$(cd "${repo_root}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/var/tmp}/cpm-contract.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
+dual_example="${workspace_root}/network-labs/examples/dual-wan"
+cat > "${tmp}/dual-wan-liveness.nix" <<NIX
+let
+  base = (import ${dual_example}/intent.nix).esp0xdeadbeef.site-a;
+  withBehaviors = name:
+    base.topology.nodes.\${name} // {
+      behaviors = [ "liveness" "equal-cost-multipath" ];
+    };
+in
+{
+  esp0xdeadbeef.site-a = base // {
+    communicationContract = base.communicationContract // {
+      trafficTypes = base.communicationContract.trafficTypes ++ [
+        {
+          name = "bfd";
+          match = [ { proto = "udp"; dports = [ 3784 ]; family = "any"; } ];
+        }
+      ];
+    };
+    topology = base.topology // {
+      nodes = base.topology.nodes // {
+        s-router-access-adm = withBehaviors "s-router-access-adm";
+        s-router-access-mgmt = withBehaviors "s-router-access-mgmt";
+      };
+    };
+  };
+}
+NIX
+cat > "${tmp}/dual-wan-no-bfd.nix" <<NIX
+let
+  base = (import ${dual_example}/intent.nix).esp0xdeadbeef.site-a;
+  withBehaviors = name:
+    base.topology.nodes.\${name} // {
+      behaviors = [ "liveness" "equal-cost-multipath" ];
+    };
+in
+{
+  esp0xdeadbeef.site-a = base // {
+    topology = base.topology // {
+      nodes = base.topology.nodes // {
+        s-router-access-adm = withBehaviors "s-router-access-adm";
+        s-router-access-mgmt = withBehaviors "s-router-access-mgmt";
+      };
+    };
+  };
+}
+NIX
+
 cat > "${tmp}/check.nix" <<'NIX'
 lib: let
+  unique = values: builtins.foldl' (acc: value: if builtins.elem value acc then acc else acc ++ [ value ]) [ ] values;
   ws = builtins.getEnv "CPM_TEST_WORKSPACE";
   compileExample = ex: lib.compileAndBuildFromPaths {
     inputPath = "${ws}/network-labs/examples/${ex}/intent.nix";
@@ -16,8 +65,17 @@ lib: let
   protected = compileExample "protected-reservation-publication";
   overlay = compileExample "wireguard-provider-overlay";
   protectedAgain = compileExample "protected-reservation-publication";
+  dual = lib.compileAndBuildFromPaths {
+    inputPath = builtins.getEnv "CPM_TEST_DUAL_LIVENESS_INTENT";
+    inventoryPath = "${ws}/network-labs/examples/dual-wan/inventory-nixos.nix";
+  };
+  noBfd = builtins.tryEval (builtins.deepSeq (lib.compileAndBuildFromPaths {
+    inputPath = builtins.getEnv "CPM_TEST_DUAL_NO_BFD_INTENT";
+    inventoryPath = "${ws}/network-labs/examples/dual-wan/inventory-nixos.nix";
+  }) true);
   c = protected.control_plane_model;
   o = overlay.control_plane_model;
+  dc = dual.control_plane_model;
   fw = c.canonicalFirewallRules;
   targets = c.canonicalRuntimeTargets.targets;
   targetNames = map (t: t.target) targets;
@@ -49,6 +107,44 @@ lib: let
     && o.secretAuthorization.allAuthorized == true
     && o.secretPlaintextGuard.allPlaintextFree == true
     && o.secretPolicyBoundary.allPolicyNeutral == true;
+  dualPolicyDefaults = builtins.filter (
+    r:
+    (builtins.match ".*-policy" (r.target or "") != null)
+    && (r.facts.intent.source or null) == "policy-ingress-default"
+    && (r.dst or null) == "0.0.0.0/0"
+  ) dc.canonicalRoutes;
+  dualPolicyDefaultInterfaces = unique (map (r: r.interface) dualPolicyDefaults);
+  dualPolicyDefaultsMultipath = builtins.all (
+    r: builtins.isString ((r.facts.multipath.authority or null))
+  ) dualPolicyDefaults;
+  dualSelectorLiveness = builtins.filter (
+    r:
+    (builtins.match ".*-upstream-selector" (r.target or "") != null)
+    && builtins.isAttrs (r.facts.liveness or null)
+    && (r.facts.liveness.required or false) == true
+    && (r.facts.liveness.controlPlaneTrafficType or "") == "bfd"
+  ) dc.canonicalRoutes;
+  dualSelectorMultipathLiveness = builtins.filter (
+    r: builtins.isAttrs (r.facts.multipath or null)
+  ) dualSelectorLiveness;
+  dualBfdInputPairs = builtins.concatMap (
+    t: builtins.filter (
+      p:
+      (p.comment or "") == "allow-bfd-control-plane"
+      && builtins.any (
+        m: (m.proto or null) == "udp" && builtins.elem 3784 (m.dports or [ ])
+      ) (p.matches or [ ])
+    ) (t.inputPairs or [ ])
+  ) dc.canonicalFirewallRules;
+  dualBfdOutputPairs = builtins.concatMap (
+    t: builtins.filter (
+      p:
+      (p.comment or "") == "allow-bfd-control-plane-output"
+      && builtins.any (
+        m: (m.proto or null) == "udp" && builtins.elem 3784 (m.dports or [ ])
+      ) (p.matches or [ ])
+    ) (t.outputPairs or [ ])
+  ) dc.canonicalFirewallRules;
   failingFixture = lib.compileAndBuildFromPaths {
     inputPath = "${ws}/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/input.nix";
     inventoryPath = "${ws}/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/inventory.nix";
@@ -71,10 +167,24 @@ in {
   secretBoundaries = secretBoundaries;
   schemaVersion = builtins.isInt (c.version or null);
   failingInputFailsClosed = !(builtins.tryEval (builtins.deepSeq failingFixture true)).success;
+  dualPolicyIngressHasEcmpOwners =
+    builtins.length dualPolicyDefaults >= 2
+    && builtins.length dualPolicyDefaultInterfaces >= 2
+    && dualPolicyDefaultsMultipath;
+  dualSelectorHasLivenessEcmp =
+    builtins.length dualSelectorLiveness >= 2
+    && builtins.length dualSelectorMultipathLiveness >= 2;
+  dualSelectorRouteCarriersDistinct = builtins.length (
+    unique (map (r: r.interface) dualSelectorMultipathLiveness)
+  ) >= 2;
+  dualBfdFirewallAuthorized =
+    builtins.length dualBfdInputPairs >= 2
+    && builtins.length dualBfdOutputPairs >= 2;
+  livenessWithoutBfdFailsClosed = !noBfd.success;
 }
 NIX
 
-result="$(CPM_TEST_WORKSPACE="$workspace_root" nix eval --extra-experimental-features 'nix-command flakes' --impure --json --no-write-lock-file \
+result="$(CPM_TEST_WORKSPACE="$workspace_root" CPM_TEST_DUAL_LIVENESS_INTENT="${tmp}/dual-wan-liveness.nix" CPM_TEST_DUAL_NO_BFD_INTENT="${tmp}/dual-wan-no-bfd.nix" nix eval --extra-experimental-features 'nix-command flakes' --impure --json --no-write-lock-file \
   --override-input network-labs "path:${workspace_root}/network-labs" \
   --override-input network-forwarding-model "path:${workspace_root}/network-forwarding-model" \
   --override-input network-compiler "path:${workspace_root}/network-compiler" \
@@ -85,5 +195,15 @@ r = json.loads(sys.argv[1])
 failed = [k for k, v in r.items() if v is not True]
 if failed:
     raise SystemExit("FAIL cpm contract: " + ", ".join(failed) + "\n" + json.dumps(r, indent=2))
-print("PASS cpm contract (canonical interfaces/routes/policy/firewall/NAT/targets/overlays, secret boundaries, determinism, fail-closed)")
+print("PASS cpm contract (canonical interfaces/routes/policy/firewall/NAT/targets/overlays, liveness route placement/BFD firewall, secret boundaries, determinism, fail-closed)")
 PY
+no_bfd_err="$(CPM_TEST_WORKSPACE="$workspace_root" CPM_TEST_DUAL_NO_BFD_INTENT="${tmp}/dual-wan-no-bfd.nix" CPM_TEST_INVENTORY="${workspace_root}/network-labs/examples/dual-wan/inventory-nixos.nix" nix eval --extra-experimental-features 'nix-command flakes' --impure --json --no-write-lock-file \
+  --override-input network-labs "path:${workspace_root}/network-labs" \
+  --override-input network-forwarding-model "path:${workspace_root}/network-forwarding-model" \
+  --override-input network-compiler "path:${workspace_root}/network-compiler" \
+  "path:${repo_root}#lib.x86_64-linux" --apply 'lib: lib.compileAndBuildFromPaths { inputPath = builtins.getEnv "CPM_TEST_DUAL_NO_BFD_INTENT"; inventoryPath = builtins.getEnv "CPM_TEST_INVENTORY"; }' 2>&1 || true)"
+if ! grep -Fq 'FS-483' <<<"$no_bfd_err"; then
+  echo "FAIL cpm contract: liveness without declared bfd traffic type did not fail with FS-483" >&2
+  echo "$no_bfd_err" >&2
+  exit 1
+fi

@@ -210,10 +210,21 @@ let
         builtins.elem (rule.toInterface or null) local
         && ((attrsOrEmpty (rule.to or null)).kind or null) != "tenant";
       rules = forwardingRulesOf target;
+      hookOf =
+        rule:
+        let
+          explicit =
+            if (rule.hook or null) == "input" || (rule.hook or null) == "output" || (rule.hook or null) == "forward" then
+              rule.hook
+            else
+              null;
+        in
+        if explicit != null then explicit else if isInput rule then "input" else "forward";
     in
     {
-      inputPairs = builtins.filter isInput rules;
-      forwardPairs = builtins.filter (rule: !(isInput rule)) rules;
+      inputPairs = builtins.filter (rule: hookOf rule == "input") rules;
+      outputPairs = builtins.filter (rule: hookOf rule == "output") rules;
+      forwardPairs = builtins.filter (rule: hookOf rule == "forward") rules;
     };
 
   natOf =
@@ -282,6 +293,9 @@ let
         # traffic, so the ingress is the whole address; leaving `oifname` on it
         # would make the emitter check a chain it is not in.
         inputPairs = dedupe (map (rule: builtins.removeAttrs (pairOf rule) [ "oifname" ]) pairs.inputPairs);
+        # FS-483: output-hook control-plane admits carry only oifname; the
+        # output chain has no iifname match and must not be rendered in forward.
+        outputPairs = dedupe (map (rule: builtins.removeAttrs (pairOf rule) [ "iifname" ]) pairs.outputPairs);
         inherit (nat) natInterfaces4 nat4SourcePrefixes nat6Interfaces nat6SourcePrefixes;
         # EXPLICITLY EMPTY: a rule whose address is learned at runtime names an nft
         # set here instead of carrying an address. No modelled rule needs one

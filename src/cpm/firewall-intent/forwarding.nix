@@ -20,6 +20,7 @@ in
   siteRelations,
   trafficPaths ? [ ],
   trafficTypeMatches ? { },
+  livenessRequired ? false,
   target,
   interfaceRecords,
   tenantPrefixOwners ? { },
@@ -309,6 +310,81 @@ let
           )
           distinctTransitInterfaces
       );
+  # FS-483: BFD liveness control-plane traffic is authorized from the
+  # intent-declared liveness/bfd traffic type, not invented by the renderer.
+  # Input and output are separate hooks: both chains are policy drop on the
+  # fabric nodes, so missing either direction leaves BFD down and liveness
+  # cannot withdraw a failed member.
+  livenessTrafficType =
+    if builtins.hasAttr "bfd" trafficTypeMatches then
+      "bfd"
+    else if builtins.hasAttr "liveness" trafficTypeMatches then
+      "liveness"
+    else
+      null;
+
+  bfdMatches =
+    if livenessTrafficType == null then
+      [ ]
+    else
+      listOrEmpty (trafficTypeMatches.${livenessTrafficType});
+
+  bfdControlPlaneRules =
+    if !livenessRequired || !(builtins.elem role [ "upstream-selector" "core" ]) then
+      [ ]
+    else if livenessTrafficType == null then
+      throw "FS-483: liveness behavior requires an intent-declared 'liveness' or 'bfd' control-plane traffic type"
+    else if bfdMatches == [ ] then
+      throw "FS-483: declared '${livenessTrafficType}' control-plane traffic type must specify match tuples"
+    else
+      let
+        bfdInterfaces = builtins.filter (
+          iface:
+          iface.sourceKind == "p2p"
+          && builtins.isString (iface.runtimeIfName or null)
+          && iface.runtimeIfName != ""
+        ) interfaceRecords;
+      in
+      builtins.concatLists (
+        builtins.map
+          (iface:
+            let
+              inherit (iface) runtimeIfName;
+            in
+            [
+              {
+                action = "accept";
+                hook = "input";
+                intent = {
+                  kind = "bfd-control-plane";
+                  source = "routing";
+                };
+                trafficType = livenessTrafficType;
+                matches = bfdMatches;
+                fromInterface = runtimeIfName;
+                sourcePrefixes = [ ];
+                comment = "allow-bfd-control-plane";
+                applyTcpMssClamp = false;
+              }
+              {
+                action = "accept";
+                hook = "output";
+                intent = {
+                  kind = "bfd-control-plane-output";
+                  source = "routing";
+                };
+                trafficType = livenessTrafficType;
+                matches = bfdMatches;
+                fromInterface = runtimeIfName;
+                toInterface = runtimeIfName;
+                sourcePrefixes = [ ];
+                comment = "allow-bfd-control-plane-output";
+                applyTcpMssClamp = false;
+              }
+            ])
+          bfdInterfaces
+      );
+
   # The modelled hop chain for a relation, so a rule can say WHERE on the path it
   # was generated. Without it a consumer cannot tell the first transit hop from a
   # later one, and rules that are correct at one hop are wrong at another: a
@@ -392,7 +468,8 @@ else if role == "downstream-selector" || role == "upstream-selector" then
               siteRuntimeOriginSourcePrefixes = runtimeOriginSourcePrefixes;
             }
         )
-        ++ bgpControlPlaneRules;
+        ++ bgpControlPlaneRules
+        ++ bfdControlPlaneRules;
     }
     // policyDiagnosticAttrs
   )
@@ -561,7 +638,7 @@ else if role == "core" then
     uplinkInterfaces = map (iface: iface.runtimeIfName) uplinkInterfaces;
     wanInterfaces = map (iface: iface.runtimeIfName) wanInterfaces;
     lanInterfaces = map (iface: iface.runtimeIfName) lanInterfaces;
-    rules = coreRules.rules ++ tenantPublicEgressRules ++ bgpControlPlaneRules;
+    rules = coreRules.rules ++ tenantPublicEgressRules ++ bgpControlPlaneRules ++ bfdControlPlaneRules;
     # FS-270: fail-closed core-transit admission
     # record — denied surfaces are reported, never silently forwarded.
     transitAdmission = coreRules.transitAdmission;

@@ -1350,6 +1350,188 @@ let
 
   normalizeRuntimeTargetRoutesAfterPolicyComplements =
     normalizeRuntimeTargetRoutesWith { postInitialComplementsOnly = true; };
+
+  # FS-315 / FS-310: A route's carrier is the interface that owns its next hop.
+  #
+  # The policy ingress default complement and the selector combined-ECMP member
+  # defaults are modeled against the *logical* lane, but their gateway addresses
+  # are the peers of the egress p2p interfaces. Emitting them on the ingress /
+  # policy-facing interface made systemd-networkd reject them (gateway not in
+  # that link's subnet), so the ingress table and the ECMP tables stayed empty.
+  # Move each route to the modeled p2p interface whose peer address equals its
+  # gateway, preserving the route's own table occurrence (its original interface
+  # allocation) so policy tables and combined ECMP tables still receive it.
+  relocateRoutesToGatewayOwner =
+    target:
+    let
+      ipam = import ../../ipam.nix { inherit lib; };
+      effective = attrsOrEmpty (target.effectiveRuntimeRealization or null);
+      interfaces = attrsOrEmpty (effective.interfaces or null);
+      ifaceNames = builtins.attrNames interfaces;
+
+      peerAddress =
+        family: cidr:
+        let
+          parsed = if builtins.isString cidr then ipam.splitCIDR cidr else null;
+          expectedPrefixLen = if family == 4 then 31 else 127;
+          parsedAddress =
+            if parsed == null || parsed.prefixLen != expectedPrefixLen then
+              null
+            else if family == 4 then
+              ipam.parseIPv4 parsed.addr
+            else
+              ipam.parseIPv6 parsed.addr;
+          ipv4PeerInt =
+            if parsedAddress == null || family != 4 then
+              null
+            else
+              let
+                addrInt = ipam.ipv4ToInt parsedAddress;
+              in
+              if lib.mod addrInt 2 == 0 then addrInt + 1 else addrInt - 1;
+          ipv6Peer =
+            if parsedAddress == null || family != 6 then
+              null
+            else
+              builtins.genList
+                (
+                  idx:
+                  if idx == 7 then
+                    if lib.mod (builtins.elemAt parsedAddress 7) 2 == 0 then
+                      (builtins.elemAt parsedAddress 7) + 1
+                    else
+                      (builtins.elemAt parsedAddress 7) - 1
+                  else
+                    builtins.elemAt parsedAddress idx
+                )
+                8;
+        in
+        if parsedAddress == null then
+          null
+        else if family == 4 then
+          ipam.renderIPv4 (ipam.ipv4FromInt ipv4PeerInt)
+        else
+          ipam.renderIPv6 ipv6Peer;
+
+      peerGroups = builtins.foldl'
+        (
+          acc: ifName:
+          let
+            iface = attrsOrEmpty interfaces.${ifName};
+            addrs = if builtins.isList (iface.addresses or null) then iface.addresses else [ ];
+            peersFor = family: cidr:
+              let peer = peerAddress family cidr; in
+              if peer == null then acc else acc // { ${peer} = (acc.${peer} or [ ]) ++ [ ifName ]; };
+          in
+          builtins.foldl'
+            (
+              inner: addr:
+              if !(builtins.isString addr) then
+                inner
+              else if lib.hasInfix ":" addr then
+                peersFor 6 addr
+              else
+                peersFor 4 addr
+            )
+            acc
+            addrs
+        )
+        { }
+        ifaceNames;
+
+      peerOwner = builtins.listToAttrs (
+        map
+          (peer:
+            let owners = lib.unique peerGroups.${peer}; in
+            {
+              name = peer;
+              value = if builtins.length owners == 1 then builtins.head owners else null;
+            })
+          (builtins.attrNames peerGroups)
+      );
+
+      gatewayOf =
+        route:
+        if builtins.isString (route.via4 or null) && route.via4 != "" then
+          route.via4
+        else if builtins.isString (route.via6 or null) && route.via6 != "" then
+          route.via6
+        else if builtins.isString (route.Gateway or null) && route.Gateway != "" then
+          route.Gateway
+        else
+          null;
+
+      entries = builtins.concatMap (
+        ifName:
+        let
+          iface = attrsOrEmpty interfaces.${ifName};
+          routes = attrsOrEmpty (iface.routes or null);
+          allocTable = (attrsOrEmpty (iface.policyRoutingAllocation or null)).tableId or null;
+          familyEntries = family:
+            let
+              field = "ipv${toString family}";
+              routeList = listOrEmpty (routes.${field} or null);
+            in
+            map (
+              route:
+              let
+                gateway = gatewayOf route;
+                owner =
+                  if builtins.isString gateway && builtins.hasAttr gateway peerOwner then
+                    peerOwner.${gateway}
+                  else
+                    null;
+                destIf = if owner != null && owner != ifName then owner else ifName;
+                moved =
+                  route
+                  // lib.optionalAttrs
+                    (
+                      destIf != ifName
+                      && !(builtins.isInt (route.tableId or null))
+                      && builtins.isInt allocTable
+                    )
+                    { tableId = allocTable; };
+              in
+              {
+                inherit ifName destIf family;
+                route = moved;
+              }
+            ) routeList;
+        in
+        familyEntries 4 ++ familyEntries 6
+      ) ifaceNames;
+
+      updatedInterfaces = builtins.mapAttrs (
+        ifName: iface:
+        let
+          routes = attrsOrEmpty (iface.routes or null);
+          rewriteFamily = family:
+            let
+              field = "ipv${toString family}";
+              routed = map (entry: entry.route) (
+                builtins.filter (entry: entry.family == family && entry.destIf == ifName) entries
+              );
+            in
+            uniqueRoutes family routed;
+        in
+        iface
+        // {
+          routes = routes // {
+            ipv4 = rewriteFamily 4;
+            ipv6 = rewriteFamily 6;
+          };
+        }
+      ) interfaces;
+    in
+    if interfaces == { } then
+      target
+    else
+      target
+      // {
+        effectiveRuntimeRealization = effective // {
+          interfaces = updatedInterfaces;
+        };
+      };
 in
 {
   inherit
@@ -1358,6 +1540,7 @@ in
     normalizeRuntimeTargetRoutes
     normalizeRuntimeTargetRoutesAfterPolicyComplements
     normalizeRuntimeTargetRoutesWith
+    relocateRoutesToGatewayOwner
     routePurposeVocabulary
     uniqueRoutes
     ;

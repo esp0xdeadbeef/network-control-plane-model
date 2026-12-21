@@ -16,6 +16,7 @@
 { lib
 , common
 , ipam
+, accessBehaviors ? { }
 ,
 }:
 runtimeTargets:
@@ -326,9 +327,12 @@ let
           toName = rule.toInterface or null;
         in
         if
-          !(builtins.hasAttr fromName byRuntime)
+          !(builtins.isString fromName)
+          || !(builtins.isString toName)
+          || !(builtins.hasAttr fromName byRuntime)
           || !(builtins.hasAttr toName byRuntime)
           || (rule.action or null) != "accept"
+          || (rule.hook or "forward") != "forward"
         then
           null
         else
@@ -360,6 +364,17 @@ let
           # access-uplink lane is an exit surface and its default is the
           # egress-lane complement (FS-315/FS-550), never an ingress copy.
           isAccessLane = laneKind iface == "access";
+          accessName = (laneOf iface).access or "";
+          accessNodeBehaviors =
+            if builtins.isString accessName && builtins.hasAttr accessName accessBehaviors then
+              accessBehaviors.${accessName}
+            else
+              [ ];
+          ecmpAuthority =
+            if builtins.elem "equal-cost-multipath" accessNodeBehaviors && accessName != "" then
+              "${accessName}-default"
+            else
+              null;
           # AN INGRESS COPY BELONGS TO THE INTERFACE THE FLOW ENTERS ON.
           #
           # `rules` is the target's whole accept set. Iterating it for every
@@ -420,8 +435,17 @@ let
                   routes;
               in
               folded.values;
-            entries4 = dedupe (builtins.filter (route: (route.family or null) == 4) entries);
-            entries6 = dedupe (builtins.filter (route: (route.family or null) == 6) entries);
+            markMultipath =
+              routeList:
+              if ecmpAuthority == null || builtins.length routeList < 2 then
+                routeList
+              else
+                builtins.map (route: route // {
+                  multipath = { authority = ecmpAuthority; };
+                  reason = "policy-multipath-default-reachability";
+                }) routeList;
+            entries4 = markMultipath (dedupe (builtins.filter (route: (route.family or null) == 4) entries));
+            entries6 = markMultipath (dedupe (builtins.filter (route: (route.family or null) == 6) entries));
           in
           iface
           // {

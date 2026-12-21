@@ -491,11 +491,29 @@ let
   # FS-540 / FS-315: the policy point carries the
   # selected exit default in its own policy lane, complemented from the peer
   # end of the same modeled link (never inferred from names or order).
+  accessBehaviors =
+    builtins.mapAttrs
+      (_name: node:
+        if builtins.isList (node.behaviors or null) then node.behaviors else [ ])
+      (common.attrsOrEmpty (siteAttrs.nodes or null));
+
   addPolicyLaneDefaults = import ../../ControlModule/runtime-targets/policy-lane-defaults.nix {
-    inherit lib common ipam;
+    inherit lib common ipam accessBehaviors;
   };
 
-  runtimeTargetsWithPolicyDefaults = addPolicyLaneDefaults normalizedFinalRuntimeTargets;
+  relocateRoutesToGatewayOwner =
+    (import ./normalize-runtime-routes.nix {
+      inherit lib common attachments;
+    }).relocateRoutesToGatewayOwner;
+
+  runtimeTargetsWithPolicyDefaultsRaw = addPolicyLaneDefaults normalizedFinalRuntimeTargets;
+
+  # Move each default route to the p2p interface that owns its modeled next hop
+  # (FS-315): networkd rejects a gateway that is not on the interface subnet,
+  # and FRR static routes must be installed on the carrier interface.
+  runtimeTargetsWithPolicyDefaults =
+    builtins.mapAttrs (_targetName: target: relocateRoutesToGatewayOwner target)
+      runtimeTargetsWithPolicyDefaultsRaw;
 
   # FS-460 / FS-540 SMS-020: overlay DNS ingress transit on the termination node.
   addOverlayIngressRoutes = import ../../ControlModule/runtime-targets/overlay-ingress-routes.nix {

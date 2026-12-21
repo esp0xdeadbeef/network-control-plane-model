@@ -51,6 +51,12 @@ let
           (trafficType: isNonEmptyString (trafficType.name or null))
           (listOrEmpty (communicationContract.trafficTypes or null)))
     );
+  livenessRequired = builtins.any (
+    nodeName:
+    builtins.elem "liveness" (
+      listOrEmpty ((attrsOrEmpty (attrsOrEmpty (siteAttrs.nodes or null)).${nodeName} or { }).behaviors or null)
+    )
+  ) (builtins.attrNames (attrsOrEmpty (siteAttrs.nodes or null)));
   overlayNames = uniqueStrings (
     sortedNames (attrsOrEmpty (siteAttrs.overlays or null))
     ++ sortedNames (attrsOrEmpty (siteAttrs.overlayReachability or null))
@@ -126,6 +132,7 @@ let
               trafficTypeMatches
               runtimeOriginSourcePrefixes
               runtimeTargets
+              livenessRequired
               ;
             tenantPrefixOwners = attrsOrEmpty (siteAttrs.tenantPrefixOwners or null);
             inherit (entry) target interfaceRecords;

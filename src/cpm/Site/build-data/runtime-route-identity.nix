@@ -10,6 +10,9 @@ let
   boolOrNull = value:
     if builtins.isBool value then value else null;
 
+  jsonOrNull = value:
+    if value == null then null else builtins.toJSON value;
+
   reverseList =
     values:
     builtins.foldl' (acc: value: [ value ] ++ acc) [ ] values;
@@ -35,6 +38,9 @@ let
         (stringOrNull (route.via4 or null))
         (stringOrNull (route.via6 or null))
         (stringOrNull (route.scope or null))
+        (jsonOrNull (route.tableId or null))
+        (jsonOrNull (route.liveness or null))
+        (jsonOrNull (route.multipath or null))
         # FS-315: distinct modeled allow tuples (FS-180) that differ only by
         # traffic class, protocol, port or service are distinct selection
         # authorities even when they share a destination prefix, address
