@@ -50,8 +50,8 @@ lib: let
     && o.secretPlaintextGuard.allPlaintextFree == true
     && o.secretPolicyBoundary.allPolicyNeutral == true;
   failingFixture = lib.compileAndBuildFromPaths {
-    inputPath = "/home/deadbeef/github/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/input.nix";
-    inventoryPath = "/home/deadbeef/github/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/inventory.nix";
+    inputPath = "${ws}/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/input.nix";
+    inventoryPath = "${ws}/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/inventory.nix";
   };
 in {
   deterministic = protected == protectedAgain;
