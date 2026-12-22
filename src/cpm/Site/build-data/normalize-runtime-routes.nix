@@ -1418,10 +1418,36 @@ let
           acc: ifName:
           let
             iface = attrsOrEmpty interfaces.${ifName};
-            addrs = if builtins.isList (iface.addresses or null) then iface.addresses else [ ];
-            peersFor = family: cidr:
-              let peer = peerAddress family cidr; in
-              if peer == null then acc else acc // { ${peer} = (acc.${peer} or [ ]) ++ [ ifName ]; };
+            addrs =
+              (if builtins.isList (iface.addresses or null) then iface.addresses else [ ])
+              ++ lib.optional
+                (builtins.isString (iface.addr4 or null) && iface.addr4 != "")
+                iface.addr4
+              ++ lib.optional
+                (builtins.isString (iface.addr6 or null) && iface.addr6 != "")
+                iface.addr6
+              ++ lib.optional
+                (
+                  builtins.isAttrs (iface.ipv4 or null)
+                  && builtins.isString (iface.ipv4.address or null)
+                  && iface.ipv4.address != ""
+                )
+                iface.ipv4.address
+              ++ lib.optional
+                (
+                  builtins.isAttrs (iface.ipv6 or null)
+                  && builtins.isString (iface.ipv6.address or null)
+                  && iface.ipv6.address != ""
+                )
+                iface.ipv6.address;
+            peersFor = inner: family: cidr:
+              let
+                peer = peerAddress family cidr;
+              in
+              if peer == null then
+                inner
+              else
+                inner // { ${peer} = (inner.${peer} or [ ]) ++ [ ifName ]; };
           in
           builtins.foldl'
             (
@@ -1429,9 +1455,9 @@ let
               if !(builtins.isString addr) then
                 inner
               else if lib.hasInfix ":" addr then
-                peersFor 6 addr
+                peersFor inner 6 addr
               else
-                peersFor 4 addr
+                peersFor inner 4 addr
             )
             acc
             addrs

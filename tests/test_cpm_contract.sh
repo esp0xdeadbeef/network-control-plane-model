@@ -114,6 +114,22 @@ lib: let
     && (r.dst or null) == "0.0.0.0/0"
   ) dc.canonicalRoutes;
   dualPolicyDefaultInterfaces = unique (map (r: r.interface) dualPolicyDefaults);
+  dualPolicyTargets = builtins.filter (
+    t: builtins.match ".*-policy" ((t.logicalNode.name or t.target or "")) != null
+  ) (dc.canonicalRuntimeTargets.targets or [ ]);
+  dualPolicyInterfaces = builtins.foldl' (
+    acc: t:
+      acc // (t.interfaces or { })
+  ) { } dualPolicyTargets;
+  dualPolicyDefaultsOnEgressCarrier = builtins.all (
+    r:
+      let
+        iface = dualPolicyInterfaces.${r.interface or ""} or { };
+      in
+      ((iface.backingRef or { }).lane.kind or null) == "access-uplink"
+  ) dualPolicyDefaults;
+  dualPolicyDefaultsEnough = builtins.length dualPolicyDefaults >= 2;
+  dualPolicyInterfacesDistinct = builtins.length dualPolicyDefaultInterfaces >= 2;
   dualPolicyDefaultsMultipath = builtins.all (
     r: builtins.isString ((r.facts.multipath.authority or null))
   ) dualPolicyDefaults;
@@ -168,9 +184,10 @@ in {
   schemaVersion = builtins.isInt (c.version or null);
   failingInputFailsClosed = !(builtins.tryEval (builtins.deepSeq failingFixture true)).success;
   dualPolicyIngressHasEcmpOwners =
-    builtins.length dualPolicyDefaults >= 2
-    && builtins.length dualPolicyDefaultInterfaces >= 2
-    && dualPolicyDefaultsMultipath;
+    dualPolicyDefaultsEnough
+    && dualPolicyInterfacesDistinct
+    && dualPolicyDefaultsMultipath
+    && dualPolicyDefaultsOnEgressCarrier;
   dualSelectorHasLivenessEcmp =
     builtins.length dualSelectorLiveness >= 2
     && builtins.length dualSelectorMultipathLiveness >= 2;
