@@ -448,6 +448,45 @@ let
         enterprise = entry.enterprise;
         site = entry.site;
       };
+      hasInterfaceClass =
+        flag:
+        builtins.any (
+          name: ((attrsOrEmpty (interfaces.${name}.interfaceClass or null)).${flag} or false) == true
+        ) interfaceNames;
+      isPolicyTarget = hasInterfaceClass "fabricFacing" && hasInterfaceClass "exitFacing";
+      fabricIngressRenderedNames = lib.unique (
+        builtins.filter builtins.isString (
+          map (
+            name:
+            if ((attrsOrEmpty (interfaces.${name}.interfaceClass or null)).fabricFacing or false) == true then
+              renderedNameFor interfaces name
+            else
+              null
+          ) interfaceNames
+        )
+      );
+      targetTableIds = lib.unique (
+        builtins.filter (value: isInt value) (
+          map (
+            name:
+            let
+              alloc = allocationFor (attrsOrEmpty interfaces.${name});
+            in
+            if alloc.tableId != null then alloc.tableId else alloc.laneTableId
+          ) interfaceNames
+        )
+      );
+      sortedTargetTableIds = lib.sort builtins.lessThan targetTableIds;
+      destinationPriorityByTable = builtins.listToAttrs (
+        lib.imap0 (
+          index: tableId: {
+            name = builtins.toString tableId;
+            value = index + 1;
+          }
+        ) sortedTargetTableIds
+      );
+      destinationPriorityFor = tableId:
+        destinationPriorityByTable.${builtins.toString tableId} or 1;
       rulesForInterface =
         ifName:
         let
@@ -460,11 +499,26 @@ let
           suppressPriority = positiveIntOr tablePriority alloc.mainSuppressPriority;
           ingressNames = sourcesFor target interfaces renderedName;
           destinationPrefixes = scopedEntriesFor (publishedPrefixes.${renderedName} or [ ]);
-        in
-        if table == null then
-          [ ]
-        else
-          builtins.concatMap (
+          destinationIngressNames =
+            if isPolicyTarget then lib.unique (ingressNames ++ fabricIngressRenderedNames) else ingressNames;
+          destinationPriority =
+            if isPolicyTarget then destinationPriorityFor table else tablePriority;
+          destinationDynamicPriority =
+            if isPolicyTarget then destinationPriorityFor table else dynamicPriority;
+          destinationSuppressPriority =
+            if isPolicyTarget then destinationPriorityFor table else suppressPriority;
+          destinationRulesFor =
+            ingress:
+            map (rule: provenance // { interface = ifName; } // rule) (
+              destinationRulesForIngress destinationPrefixes {
+                inherit table;
+                priority = destinationPriority;
+                dynamicPriority = destinationDynamicPriority;
+                dynamicSuppressPriority = destinationSuppressPriority;
+                iif = ingress;
+              }
+            );
+          sourceRulesFor =
             ingress:
             map (rule: provenance // { interface = ifName; } // rule) (
               rulesForIngress (
@@ -478,14 +532,16 @@ let
                 suppressPriority = suppressPriority;
                 iif = ingress;
               }
-              ++ destinationRulesForIngress destinationPrefixes {
-                inherit table;
-                priority = tablePriority;
-                dynamicPriority = dynamicPriority;
-                dynamicSuppressPriority = suppressPriority;
-                iif = ingress;
-              }
-            )
+            );
+        in
+        if table == null then
+          [ ]
+        else if isPolicyTarget then
+          builtins.concatMap sourceRulesFor ingressNames
+          ++ builtins.concatMap destinationRulesFor destinationIngressNames
+        else
+          builtins.concatMap (
+            ingress: sourceRulesFor ingress ++ destinationRulesFor ingress
           ) ingressNames;
 
       # FS-315: a locally originated packet (an ICMP

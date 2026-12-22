@@ -75,7 +75,12 @@ lib: let
   }) true);
   c = protected.control_plane_model;
   o = overlay.control_plane_model;
-  dc = dual.control_plane_model;
+  dcRaw = dual.control_plane_model;
+  dualPolicyTargetNames = builtins.filter (
+    n: builtins.match ".*-policy" n != null
+  ) (map (t: t.target or "") (dcRaw.canonicalRuntimeTargets.targets or [ ]));
+  dualPolicyTarget = builtins.head dualPolicyTargetNames;
+  dc = dcRaw // { canonicalPolicyTarget = dualPolicyTarget; };
   fw = c.canonicalFirewallRules;
   targets = c.canonicalRuntimeTargets.targets;
   targetNames = map (t: t.target) targets;
@@ -194,6 +199,65 @@ lib: let
       ) (p.matches or [ ])
     ) (t.outputPairs or [ ])
   ) dc.canonicalFirewallRules;
+  dualPolicyFabricInterfaces = builtins.filter (
+    e:
+    ((e.iface.backingRef or { }).lane.kind or null) == "access"
+    && ((e.iface.interfaceClass or { }).fabricFacing or false) == true
+  ) (
+    map (
+      n: {
+        inherit n;
+        iface = dualPolicyInterfaces.${n};
+      }
+    ) (builtins.attrNames dualPolicyInterfaces)
+  );
+  dualPolicyCrossTenantRulesPresent = builtins.all (
+    ingressEntry:
+    builtins.all (
+      destEntry:
+      if ingressEntry.n == destEntry.n then
+        true
+      else
+        let
+          destAccess = (destEntry.iface.backingRef or { }).lane.access or null;
+          destTable = (destEntry.iface.policyRoutingAllocation or { }).tableId or null;
+          destPrefixes = unique (
+            map (r: r.dst) (
+              builtins.filter (
+                r:
+                (r.target or "") == dc.canonicalPolicyTarget
+                && (r.interface or "") == destEntry.n
+                && ((r.facts or { }).intent.accessNode or null) == destAccess
+                && builtins.match ".*/24" (r.dst or "") != null
+              ) dc.canonicalRoutes
+            )
+          );
+          ingressRules = builtins.filter (
+            r:
+            (r.target or "") == dc.canonicalPolicyTarget
+            && (r.iif or "") == (ingressEntry.iface.renderedIfName or "")
+            && (r.table or null) == destTable
+            && (r ? to)
+            && builtins.elem (r.to or "") destPrefixes
+          ) dc.canonicalPolicyRules;
+          sourcePriorities = map (r: r.priority) (
+            builtins.filter (
+              r:
+              (r.target or "") == dc.canonicalPolicyTarget
+              && (r.iif or "") == (ingressEntry.iface.renderedIfName or "")
+              && (r ? from)
+              && !(r ? to)
+            ) dc.canonicalPolicyRules
+          );
+        in
+        destPrefixes != [ ]
+        && ingressRules != [ ]
+        && sourcePriorities != [ ]
+        && builtins.all (
+          rule: builtins.all (sourcePriority: rule.priority < sourcePriority) sourcePriorities
+        ) ingressRules
+    ) dualPolicyFabricInterfaces
+  ) dualPolicyFabricInterfaces;
   failingFixture = lib.compileAndBuildFromPaths {
     inputPath = "${ws}/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/input.nix";
     inventoryPath = "${ws}/network-control-plane-model/fixtures/failing/no-guessing/interface-missing-kind/inventory.nix";
@@ -231,6 +295,7 @@ in {
     builtins.length dualBfdInputPairs >= 2
     && builtins.length dualBfdOutputPairs >= 2;
   dualPolicyRulesSelectOwnLane = dualPolicySourceRulesOwnLane;
+  dualPolicyCrossTenantRules = dualPolicyCrossTenantRulesPresent;
   livenessWithoutBfdFailsClosed = !noBfd.success;
 }
 NIX
