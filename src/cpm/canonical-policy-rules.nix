@@ -499,22 +499,31 @@ let
           suppressPriority = positiveIntOr tablePriority alloc.mainSuppressPriority;
           ingressNames = sourcesFor target interfaces renderedName;
           destinationPrefixes = scopedEntriesFor (publishedPrefixes.${renderedName} or [ ]);
-          destinationIngressNames =
-            if isPolicyTarget then lib.unique (ingressNames ++ fabricIngressRenderedNames) else ingressNames;
-          destinationPriority =
-            if isPolicyTarget then destinationPriorityFor table else tablePriority;
-          destinationDynamicPriority =
-            if isPolicyTarget then destinationPriorityFor table else dynamicPriority;
-          destinationSuppressPriority =
-            if isPolicyTarget then destinationPriorityFor table else suppressPriority;
+          isFabricInterface = ((attrsOrEmpty (interfaces.${ifName}.interfaceClass or null)).fabricFacing or false) == true;
+          crossDestinationIngressNames =
+            if isPolicyTarget && isFabricInterface then
+              lib.filter (name: name != renderedName) fabricIngressRenderedNames
+            else
+              [ ];
           destinationRulesFor =
             ingress:
             map (rule: provenance // { interface = ifName; } // rule) (
               destinationRulesForIngress destinationPrefixes {
                 inherit table;
-                priority = destinationPriority;
-                dynamicPriority = destinationDynamicPriority;
-                dynamicSuppressPriority = destinationSuppressPriority;
+                priority = tablePriority;
+                dynamicPriority = dynamicPriority;
+                dynamicSuppressPriority = suppressPriority;
+                iif = ingress;
+              }
+            );
+          crossDestinationRulesFor =
+            ingress:
+            map (rule: provenance // { interface = ifName; } // rule) (
+              destinationRulesForIngress destinationPrefixes {
+                inherit table;
+                priority = destinationPriorityFor table;
+                dynamicPriority = destinationPriorityFor table;
+                dynamicSuppressPriority = destinationPriorityFor table;
                 iif = ingress;
               }
             );
@@ -536,13 +545,10 @@ let
         in
         if table == null then
           [ ]
-        else if isPolicyTarget then
-          builtins.concatMap sourceRulesFor ingressNames
-          ++ builtins.concatMap destinationRulesFor destinationIngressNames
         else
-          builtins.concatMap (
-            ingress: sourceRulesFor ingress ++ destinationRulesFor ingress
-          ) ingressNames;
+          builtins.concatMap sourceRulesFor ingressNames
+          ++ builtins.concatMap destinationRulesFor ingressNames
+          ++ builtins.concatMap crossDestinationRulesFor crossDestinationIngressNames;
 
       # FS-315: a locally originated packet (an ICMP
       # time-exceeded/unreachable or a path-MTU error) carries no ingress
