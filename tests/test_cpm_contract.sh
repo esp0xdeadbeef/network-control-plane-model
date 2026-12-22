@@ -143,6 +143,39 @@ lib: let
   dualSelectorMultipathLiveness = builtins.filter (
     r: builtins.isAttrs (r.facts.multipath or null)
   ) dualSelectorLiveness;
+  dualPolicyFabricAccessByRendered = builtins.listToAttrs (
+    builtins.filter (e: e.value != null) (
+      map (
+        n:
+        let
+          i = dualPolicyInterfaces.${n};
+          lane = (i.backingRef or { }).lane or { };
+        in
+        {
+          name = i.renderedIfName or n;
+          value = if (lane.kind or null) == "access" then lane.access or null else null;
+        }
+      ) (builtins.attrNames dualPolicyInterfaces)
+    )
+  );
+  dualPolicySourceRulesOwnLane = builtins.all (
+    r:
+    let
+      ingressAccess = dualPolicyFabricAccessByRendered.${r.iif or ""} or null;
+      targetIface = dualPolicyInterfaces.${r.interface or ""} or { };
+      targetAccess = ((targetIface.backingRef or { }).lane or { }).access or null;
+    in
+    ingressAccess == null
+    || targetAccess == null
+    || !(r ? from)
+    || (r ? to)
+    || targetAccess == ingressAccess
+  ) (
+    builtins.filter (
+      r:
+      builtins.match ".*-policy" (r.target or "") != null
+    ) dc.canonicalPolicyRules
+  );
   dualBfdInputPairs = builtins.concatMap (
     t: builtins.filter (
       p:
@@ -197,6 +230,7 @@ in {
   dualBfdFirewallAuthorized =
     builtins.length dualBfdInputPairs >= 2
     && builtins.length dualBfdOutputPairs >= 2;
+  dualPolicyRulesSelectOwnLane = dualPolicySourceRulesOwnLane;
   livenessWithoutBfdFailsClosed = !noBfd.success;
 }
 NIX

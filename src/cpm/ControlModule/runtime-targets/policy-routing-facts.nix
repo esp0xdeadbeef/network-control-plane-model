@@ -198,7 +198,9 @@ let
       lib.filter (other: has "coreFacing" other && sameUplink interfaces name other) names
     else if behavior.isPolicy && has "fabricFacing" name then
       lib.filter (
-        other: has "fabricFacing" other || (has "exitFacing" other && sameAccess interfaces name other)
+        other:
+        (has "fabricFacing" other && sameAccess interfaces name other)
+        || (has "exitFacing" other && sameAccess interfaces name other)
       ) names
     else if behavior.isPolicy && has "exitFacing" name then
       lib.filter (
